@@ -1,0 +1,156 @@
+import { BrowserWindow, screen } from "electron";
+import type { ShellCommand } from "../shared/shell.js";
+import { IPC } from "../shared/shell.js";
+
+export interface PanelOptions {
+  preload: string;
+  url: string;
+  position?: { x: number; y: number };
+  onMoved(position: { x: number; y: number }): void;
+  onVisibility(visible: boolean): void;
+}
+
+const INITIAL = { width: 440, height: 96 };
+const LIMITS = { minWidth: 280, maxWidth: 480, minHeight: 48, maxHeight: 640 };
+const EDGE = 14;
+
+/**
+ * The floating panel: a small window that stays above the others and does not take the keyboard
+ * or the front from the app the person is working in. It also hosts the call, so hiding it never
+ * ends anything.
+ */
+export class Panel {
+  readonly window: BrowserWindow;
+  private moveTimer: ReturnType<typeof setTimeout> | null = null;
+  private placed = false;
+  private quitting = false;
+
+  constructor(private readonly options: PanelOptions) {
+    const mac = process.platform === "darwin";
+    this.window = new BrowserWindow({
+      ...INITIAL,
+      show: false,
+      frame: false,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      acceptFirstMouse: true,
+      hasShadow: true,
+      title: "Ravi Voz",
+      ...(mac
+        ? {
+            // An NSPanel that does not activate the app: the app in front stays in front.
+            type: "panel",
+            vibrancy: "popover" as const,
+            visualEffectState: "active" as const,
+            backgroundColor: "#00000000",
+            hiddenInMissionControl: true,
+          }
+        : { backgroundColor: "#16181d" }),
+      webPreferences: {
+        preload: options.preload,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        // The call lives here and keeps running while the panel is hidden.
+        backgroundThrottling: false,
+        spellcheck: false,
+      },
+    });
+    this.window.setAlwaysOnTop(true, "floating");
+    if (mac) this.window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    this.window.on("close", (event) => {
+      if (this.quitting) return;
+      event.preventDefault();
+      this.hide();
+    });
+    this.window.on("moved", () => {
+      if (this.moveTimer) clearTimeout(this.moveTimer);
+      this.moveTimer = setTimeout(() => {
+        const [x, y] = this.window.getPosition();
+        if (x !== undefined && y !== undefined) this.options.onMoved({ x, y });
+      }, 400);
+    });
+    void this.window.loadURL(options.url);
+  }
+
+  get visible(): boolean {
+    return !this.window.isDestroyed() && this.window.isVisible();
+  }
+
+  show(by: "hotkey" | "tray" | "app"): void {
+    if (this.window.isDestroyed()) return;
+    if (!this.placed) this.place();
+    // Shown without becoming the active window.
+    this.window.showInactive();
+    this.window.moveTop();
+    this.send({ type: "shown", by });
+    this.options.onVisibility(true);
+  }
+
+  hide(): void {
+    if (this.window.isDestroyed() || !this.window.isVisible()) return;
+    this.window.hide();
+    this.send({ type: "hidden" });
+    this.options.onVisibility(false);
+  }
+
+  toggle(by: "hotkey" | "tray" | "app"): void {
+    if (this.visible) this.hide();
+    else this.show(by);
+  }
+
+  /** The panel sizes itself to what it shows; the window follows, anchored at its top edge. */
+  resize(size: { width: number; height: number }): void {
+    if (this.window.isDestroyed()) return;
+    const width = clamp(Math.round(size.width), LIMITS.minWidth, LIMITS.maxWidth);
+    const height = clamp(Math.round(size.height), LIMITS.minHeight, LIMITS.maxHeight);
+    const bounds = this.window.getBounds();
+    if (bounds.width === width && bounds.height === height) return;
+    // Grows to the left when it sits against the right edge, so it does not leave the screen.
+    const area = screen.getDisplayMatching(bounds).workArea;
+    let x = bounds.x;
+    if (x + width > area.x + area.width - 4) x = Math.max(area.x + 4, area.x + area.width - width - EDGE);
+    let y = bounds.y;
+    if (y + height > area.y + area.height - 4) y = Math.max(area.y + 4, area.y + area.height - height - EDGE);
+    this.window.setBounds({ x, y, width, height }, false);
+  }
+
+  send(command: ShellCommand): void {
+    if (!this.window.isDestroyed()) this.window.webContents.send(IPC.command, command);
+  }
+
+  destroy(): void {
+    this.quitting = true;
+    if (!this.window.isDestroyed()) this.window.destroy();
+  }
+
+  /** Where it was left, if that is still on a screen; otherwise the top right of the screen in use. */
+  private place(): void {
+    this.placed = true;
+    const { width, height } = this.window.getBounds();
+    const saved = this.options.position;
+    if (saved) {
+      const area = screen.getDisplayNearestPoint(saved).workArea;
+      const inside =
+        saved.x >= area.x - width + 60 &&
+        saved.x <= area.x + area.width - 60 &&
+        saved.y >= area.y &&
+        saved.y <= area.y + area.height - 40;
+      if (inside) {
+        this.window.setPosition(saved.x, saved.y, false);
+        return;
+      }
+    }
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    this.window.setPosition(area.x + area.width - width - EDGE, area.y + EDGE, false);
+    void height;
+  }
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+}

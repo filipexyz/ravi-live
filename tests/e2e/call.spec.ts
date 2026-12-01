@@ -1,0 +1,289 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { launch, pair, type Rig } from "./harness.js";
+
+let rig: Rig;
+
+test.beforeEach(async () => {
+  rig = await launch();
+});
+
+test.afterEach(async () => {
+  await rig.close();
+});
+
+const root = (page: Page) => page.locator("[data-panel]");
+
+async function pairedPanel(): Promise<Page> {
+  const settings = await pair(rig);
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-check", "OK");
+  const panel = await rig.panel();
+  await expect(root(panel)).toHaveAttribute("data-sessions", "ready");
+  return panel;
+}
+
+async function liveCall(session = "main"): Promise<Page> {
+  const panel = await pairedPanel();
+  await panel.locator(`[data-session="${session}"]`).click();
+  await expect(root(panel)).toHaveAttribute("data-phase", "live", { timeout: 20_000 });
+  return panel;
+}
+
+test("pairs through the pairing window and keeps the key out of the windows and off the disk in clear", async () => {
+  // Not paired yet: the app opens its pairing window, and the panel has nothing to list.
+  const settings = await rig.settings();
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-paired", "false");
+
+  // A wrong key is refused and not stored.
+  await pair(rig, "rctx_wrong");
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-check", "KEY_INVALID");
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-paired", "false");
+  // An expired key says so.
+  await pair(rig, rig.gateway.expiredKey);
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-check", "KEY_EXPIRED");
+
+  await pair(rig);
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-check", "OK");
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-paired", "true");
+  await expect(settings.locator('input[name="key"]')).toHaveValue("");
+
+  const panel = await rig.panel();
+  await expect(root(panel)).toHaveAttribute("data-sessions", "ready");
+  await expect(panel.locator("[data-session]")).toHaveText(["main", "luis-dm", "casa", "convit-omie"]);
+
+  // The server saw the real key; the windows only ever hold a placeholder.
+  const listed = rig.gateway.requestsTo("/api/v1/voice/targets/list").at(-1);
+  expect(listed?.authorization).toBe(`Bearer ${rig.gateway.key}`);
+  for (const page of [panel, settings]) {
+    const leaked = await page.evaluate(
+      (key) => document.documentElement.innerHTML.includes(key) || JSON.stringify(localStorage).includes(key),
+      rig.gateway.key,
+    );
+    expect(leaked).toBe(false);
+  }
+  const stored = readFileSync(join(rig.userData, "device-key.json"), "utf8");
+  expect(stored).not.toContain(rig.gateway.key);
+  expect(readFileSync(join(rig.userData, "settings.json"), "utf8")).not.toContain(rig.gateway.key);
+});
+
+test("opens a live call over real WebRTC, shows both lanes, and hangs up", async () => {
+  const panel = await liveCall();
+
+  // One complete offer reached the voice: audio, the events channel, candidates already gathered.
+  const [offer] = await rig.peer.offers();
+  expect(offer).toContain("m=audio");
+  expect(offer).toContain("m=application");
+  expect(offer).toMatch(/a=candidate:/);
+  const started = rig.gateway.requestsTo("/api/v1/voice/calls/start").at(-1);
+  expect(started?.body).toMatchObject({ session: "main", mode: "live" });
+  await expect.poll(() => rig.peer.connectionStates()).toEqual(["connected"]);
+  await expect(root(panel)).toHaveAttribute("data-link", "connected");
+  await expect(root(panel)).toHaveAttribute("data-stream", "true");
+
+  // The two levels are real: the far end's beeps arrive as Ravi's voice, and the app's
+  // microphone arrives at the far end.
+  await expect
+    .poll(
+      async () => {
+        let peak = 0;
+        for (let i = 0; i < 20; i++) {
+          peak = Math.max(
+            peak,
+            await panel.evaluate(
+              () =>
+                (
+                  window as unknown as { __raviApp: { controller: { levels(): { ravi: number } } } }
+                ).__raviApp.controller.levels().ravi,
+            ),
+          );
+          await panel.waitForTimeout(50);
+        }
+        return peak;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0.2);
+  expect(await rig.peer.hears()).toBeGreaterThan(0.01);
+
+  // The stream fills the two lanes.
+  const gateway = rig.gateway;
+  gateway.emit("user.transcript", { text: "Ravi, o que eu tenho na quinta?", turnId: "t1" });
+  gateway.emit("work.state", { turnId: "t1", state: "queued" });
+  gateway.emit("turn.accepted", { turnId: "t1", sessionName: "main", text: "O que eu tenho na quinta?" });
+  gateway.emit("agent.transcript", { text: "Deixa eu olhar tua agenda.", source: "live" });
+  gateway.emit("work.state", { turnId: "t1", state: "running" });
+  gateway.emit("work.tool", { turnId: "t1", phase: "started", name: "mcp__calendar__list_events" });
+  await expect(panel.locator('[data-lane="voice"] li')).toHaveText([
+    "you: Ravi, o que eu tenho na quinta?",
+    "ravi: Deixa eu olhar tua agenda.",
+  ]);
+  await expect(panel.locator('[data-turn="t1"]')).toHaveAttribute("data-state", "running");
+  await expect(panel.locator('[data-turn="t1"]')).toContainText("calendar…");
+
+  // Cancel reaches the server with the turn's id.
+  await panel.locator('[data-action="cancel"]').click();
+  await expect
+    .poll(() => gateway.requestsTo("/api/v1/voice/calls/cancel-turn").at(-1)?.body)
+    .toMatchObject({ turn: "t1" });
+  await expect(panel.locator('[data-turn="t1"]')).toHaveCount(0);
+
+  // Hang up: the server is told, and everything is let go.
+  await panel.locator('[data-action="hangup"]').click();
+  await expect(root(panel)).toHaveAttribute("data-phase", "ended");
+  await expect(root(panel)).toHaveAttribute("data-end-reason", "ended");
+  await expect.poll(() => gateway.call.state).toBe("ended");
+  await expect.poll(() => rig.peer.connectionStates(), { timeout: 20_000 }).not.toEqual(["connected"]);
+});
+
+test("approves with a tap, sending what the card showed", async () => {
+  const panel = await liveCall();
+  const gateway = rig.gateway;
+  gateway.emit("work.state", { turnId: "t2", state: "running" });
+  gateway.emit("turn.approval_requested", {
+    approvalId: "ap_1",
+    version: 2,
+    digest: "sha256:abc",
+    text: "📋 *Permissão solicitada*\n\nEnviar mensagem no WhatsApp para Marina Duarte: 'Confirmado, quinta às 15h na sala 2. Levo o contrato revisado.'\n\n_Reaja com 👍 ou ❤️ pra aprovar, ou responda pra rejeitar._",
+    type: "permission",
+    expiresAt: Date.now() + 300_000,
+  });
+  const card = panel.locator('[data-approval="ap_1"]');
+  await expect(card.locator("pre")).toHaveText(
+    "Enviar mensagem no WhatsApp para Marina Duarte: 'Confirmado, quinta às 15h na sala 2. Levo o contrato revisado.'",
+  );
+  await card.locator('[data-action="approve"]').click();
+  await expect
+    .poll(() => gateway.requestsTo("/api/v1/voice/calls/approve").at(-1)?.body)
+    .toEqual({
+      call: gateway.call.id,
+      approval: "ap_1",
+      execute: true,
+      version: "2",
+      digest: "sha256:abc",
+    });
+  await expect(card).toHaveCount(0);
+
+  // A second request is denied.
+  gateway.emit("turn.approval_requested", { approvalId: "ap_2", version: 1, digest: "d2", text: "Rodar rm -rf build" });
+  await panel.locator('[data-approval="ap_2"] [data-action="deny"]').click();
+  await expect
+    .poll(() => gateway.requestsTo("/api/v1/voice/calls/deny").at(-1)?.body)
+    .toMatchObject({ approval: "ap_2" });
+  await expect(panel.locator('[data-approval="ap_2"]')).toHaveCount(0);
+});
+
+test("muting stops what is sent, and the call stays open", async () => {
+  const panel = await liveCall();
+  await expect.poll(() => rig.peer.hears(), { timeout: 15_000 }).toBeGreaterThan(0.01);
+  await panel.locator('[data-action="mute"]').click();
+  await expect(root(panel)).toHaveAttribute("data-muted", "true");
+  await expect.poll(() => rig.peer.hears(), { timeout: 15_000 }).toBeLessThan(0.001);
+  await expect(root(panel)).toHaveAttribute("data-phase", "live");
+  // The meter still hears the person, so the panel can say "you are muted".
+  await expect
+    .poll(async () => {
+      let peak = 0;
+      for (let i = 0; i < 20; i++) {
+        peak = Math.max(
+          peak,
+          await panel.evaluate(
+            () =>
+              (
+                window as unknown as { __raviApp: { controller: { levels(): { you: number } } } }
+              ).__raviApp.controller.levels().you,
+          ),
+        );
+        await panel.waitForTimeout(50);
+      }
+      return peak;
+    })
+    .toBeGreaterThan(0.2);
+  await panel.locator('[data-action="mute"]').click();
+  await expect.poll(() => rig.peer.hears(), { timeout: 15_000 }).toBeGreaterThan(0.01);
+});
+
+test("puts the voice back on the same call when the connection drops", async () => {
+  const panel = await liveCall();
+  await rig.peer.drop();
+  // First "unstable" (it may come back by itself), then a fresh offer on the same call.
+  await expect
+    .poll(() => rig.gateway.requestsTo("/api/v1/voice/calls/connect").length, { timeout: 45_000 })
+    .toBeGreaterThan(0);
+  await expect(root(panel)).toHaveAttribute("data-phase", "live", { timeout: 20_000 });
+  await expect(root(panel)).toHaveAttribute("data-link", "connected");
+  expect(rig.gateway.requestsTo("/api/v1/voice/calls/connect").at(-1)?.body).toMatchObject({
+    call: rig.gateway.call.id,
+  });
+  expect(rig.gateway.calls.size).toBe(1);
+  await expect.poll(async () => (await rig.peer.connectionStates()).at(-1)).toBe("connected");
+});
+
+test("resumes the event stream after a drop without repeating what was shown", async () => {
+  const panel = await liveCall();
+  rig.gateway.emit("user.transcript", { text: "primeira" });
+  await expect(panel.locator('[data-lane="voice"] li')).toHaveText(["you: primeira"]);
+  rig.gateway.dropStreams();
+  rig.gateway.emit("user.transcript", { text: "segunda" });
+  await expect(panel.locator('[data-lane="voice"] li')).toHaveText(["you: primeira", "you: segunda"], {
+    timeout: 15_000,
+  });
+  const streams = rig.gateway.requests.filter((request) => request.path.startsWith("/api/v1/_stream/voice/"));
+  expect(streams.length).toBeGreaterThan(1);
+  await expect(root(panel)).toHaveAttribute("data-phase", "live");
+});
+
+test("shows why when the server ends the call", async () => {
+  const panel = await liveCall();
+  rig.gateway.emit("error", { code: "VOICE_LIMIT_REACHED", limit: "call_minutes" });
+  rig.gateway.endCall("limit");
+  await expect(root(panel)).toHaveAttribute("data-phase", "ended");
+  await expect(root(panel)).toHaveAttribute("data-end-reason", "limit");
+  await panel.locator('[data-action="dismiss"]').click();
+  await expect(root(panel)).toHaveAttribute("data-phase", "idle");
+});
+
+test("ends a call it left open, then calls again", async () => {
+  const panel = await liveCall("casa");
+  const first = rig.gateway.call.id;
+  // The window is reloaded mid-call: the call stays open on the server.
+  await panel.reload();
+  await expect(root(panel)).toHaveAttribute("data-sessions", "ready");
+  expect(rig.gateway.calls.get(first)?.state).toBe("active");
+  await panel.locator('[data-session="casa"]').click();
+  await expect(root(panel)).toHaveAttribute("data-phase", "live", { timeout: 20_000 });
+  expect(rig.gateway.calls.get(first)?.state).toBe("ended");
+  expect(rig.gateway.call.id).not.toBe(first);
+});
+
+test("says the voice refused, without the provider's words", async () => {
+  const panel = await pairedPanel();
+  rig.gateway.failNextStart = {
+    status: 502,
+    code: "VOICE_FAILED",
+    message: "live session create failed (401): SECRET VENDOR DETAIL",
+  };
+  await panel.locator('[data-session="main"]').click();
+  await expect(root(panel)).toHaveAttribute("data-phase", "failed");
+  await expect(root(panel)).toHaveAttribute("data-failure", "LIVE_REFUSED");
+  expect(await panel.evaluate(() => document.body.textContent ?? "")).not.toContain("VENDOR");
+});
+
+test("the windows cannot reach anything but the voice commands", async () => {
+  const panel = await pairedPanel();
+  const statuses = await panel.evaluate(async () => {
+    const post = (path: string) =>
+      fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then(
+        (response) => response.status,
+      );
+    return {
+      pair: await post("/api/v1/voice/devices/pair"),
+      send: await post("/api/v1/sessions/send"),
+      targets: await post("/api/v1/voice/targets/list"),
+    };
+  });
+  expect(statuses).toEqual({ pair: 403, send: 403, targets: 200 });
+  expect(
+    rig.gateway.requests.some((request) => request.path.includes("devices") || request.path.includes("sessions/send")),
+  ).toBe(false);
+});
