@@ -153,7 +153,7 @@ export class LiveCall {
   private hushTimer: ReturnType<typeof setInterval> | null = null;
   private reconnecting = false;
   private streamDrops = 0;
-  private warned = false;
+  private warned = new Set<string>();
   /** Counts microphone switches, so a slow one that was overtaken is dropped. */
   private micSwitch = 0;
   /** An end did not reach the server: a call may be open there with nobody on it. */
@@ -200,7 +200,7 @@ export class LiveCall {
     this.releaseMedia();
     this.outputDeviceId = request.outputDeviceId;
     this.streamDrops = 0;
-    this.warned = false;
+    this.warned.clear();
     this.dispatch({ type: "start", session: request.session, at: this.now() });
 
     let opened: VoiceCallLike | null = null;
@@ -514,12 +514,23 @@ export class LiveCall {
       track.addEventListener("ended", () => {
         if (generation !== this.generation || this.mic !== mic || !isInCall(this.view)) return;
         // Unplugged mid-call: move to whatever the system now calls the default.
-        void this.setMicrophone(undefined).catch(() => this.notice("MIC_LOST"));
+        void this.switchMicrophone(undefined).catch(() => this.notice("MIC_LOST"));
       });
     }
   }
 
+  /** The person picked another microphone. When it does not open, the call stays on the one it had. */
   async setMicrophone(deviceId: string | undefined): Promise<void> {
+    const generation = this.generation;
+    try {
+      await this.switchMicrophone(deviceId);
+    } catch (error) {
+      if (generation === this.generation && isInCall(this.view)) this.notice("MIC_SWITCH_FAILED");
+      throw error;
+    }
+  }
+
+  private async switchMicrophone(deviceId: string | undefined): Promise<void> {
     if (!isInCall(this.view) || !this.peer) return;
     const generation = this.generation;
     const order = ++this.micSwitch;
@@ -755,7 +766,7 @@ export class LiveCall {
       // The person gave up while it was connecting: there is no call to show as ended.
       this.dispatch({ type: "reset" });
     } else {
-      this.dispatch({ type: "ended-locally", reason: "ended", at: this.now() });
+      this.dispatch({ type: "ended-locally", reason: "ended", at: this.now(), byYou: true });
       this.cue("ended");
     }
     if (call) {
@@ -806,9 +817,9 @@ export class LiveCall {
   }
 
   /** Called by the UI clock: one cue when a cap is close. */
-  warnOnce(): void {
-    if (this.warned) return;
-    this.warned = true;
+  warnOnce(kind: "time" | "cost"): void {
+    if (this.warned.has(kind) || !isInCall(this.view)) return;
+    this.warned.add(kind);
     this.cue("warning");
   }
 

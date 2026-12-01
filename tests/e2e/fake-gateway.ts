@@ -87,6 +87,21 @@ export class FakeGateway {
     return event;
   }
 
+  /** A call this device has open with nobody on it: what an app killed mid-call leaves behind. */
+  openCall(session: string): string {
+    const id = `vcall_${++this.counter}`;
+    this.calls.set(id, {
+      id,
+      sessionName: session,
+      state: "active",
+      events: [],
+      listeners: new Set(),
+      approvals: new Map(),
+      offers: [],
+    });
+    return id;
+  }
+
   /** The server ends the call (a cap, a restart, the provider hanging up). */
   endCall(reason: string, call: CallRecord = this.call): void {
     if (call.state === "ended") return;

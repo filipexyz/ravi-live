@@ -40,12 +40,19 @@ export interface AppOptions {
   demo?: boolean;
   shell?: Shell;
   voice?: Voice;
-  controller?: CallController;
+  /** A call controller to use instead of the real one, built with the app's way of hearing cues. */
+  controller?: (onCue: (cue: Cue) => void) => CallController;
   cues?: CuePlayer;
   now?: () => number;
 }
 
 const RECENT_KEY = "ravi-live.recent.v1";
+
+/**
+ * A request that has just appeared, or a panel that has just come up by itself, does not take a
+ * yes for this long: a click already on its way to something else must not approve anything.
+ */
+export const APPROVE_GUARD_MS = 600;
 
 export const DEMO_SESSIONS: SessionTarget[] = [
   { name: "main", agentId: "main", activeCalls: 0 },
@@ -114,6 +121,14 @@ export class App {
   private readonly disposers: Array<() => void> = [];
   private lastBadge = "";
   private starting = false;
+  private sessionsRequest = 0;
+  /** The panel is on screen, as far as the shell said. */
+  private panelVisible = false;
+  /** When the app last brought a hidden panel up by itself. */
+  private raisedAt = 0;
+  /** The devices the call and the cues were last told to use. */
+  private appliedMic: string | undefined;
+  private appliedOutput: string | undefined;
 
   constructor(options: AppOptions = {}) {
     this.demo = options.demo ?? !hasNativeShell();
@@ -123,7 +138,7 @@ export class App {
     this.cues = options.cues ?? createCuePlayer();
     const onCue = (cue: Cue) => this.onCue(cue);
     if (options.controller) {
-      this.controller = options.controller;
+      this.controller = options.controller(onCue);
       this.voice = options.voice ?? null;
     } else if (this.demo) {
       this.controller = new DemoCall({ onCue, autoApproveMs: null, now: this.clock });
@@ -151,14 +166,21 @@ export class App {
         if (command.type === "toggle-mute") this.toggleMute();
         else if (command.type === "hang-up") void this.hangUp();
         else if (command.type === "start") void this.startCall(command.session);
-        else if (command.type === "shown") void this.refresh();
+        else if (command.type === "shown") {
+          this.panelVisible = true;
+          void this.refresh();
+        } else if (command.type === "hidden") this.panelVisible = false;
       }),
     );
     this.disposers.push(watchAudioDevices(() => void this.refreshDevices()));
     const timer = setInterval(() => this.tick(), 1000);
     this.disposers.push(() => clearInterval(timer));
     this.onShellState(await this.shell.getState());
+    // A page loaded again starts with no call: the shell must not keep showing the one before.
+    this.report(this.call.value);
     await this.refresh();
+    // A call this Mac left open (the app quit or crashed mid-call) is still counted by the minute.
+    if (this.paired.value) void this.controller.endStrayCalls(true);
   }
 
   dispose(): void {
@@ -172,6 +194,8 @@ export class App {
   // -------------------------------------------------------------------------
 
   async refresh(): Promise<void> {
+    // An end that did not reach the server is tried again whenever the person comes back.
+    void this.controller.endStrayCalls();
     await Promise.all([this.refreshSessions(), this.refreshDevices()]);
   }
 
@@ -184,18 +208,23 @@ export class App {
       this.sessions.value = { status: "failed", items: [], total: 0, failure: { code: "NOT_PAIRED" } };
       return;
     }
+    // Only the latest answer counts: an older one must not repaint over it.
+    const request = ++this.sessionsRequest;
     const before = this.sessions.value;
     this.sessions.value = { ...before, status: before.items.length ? before.status : "loading" };
     try {
       const listed = await this.voice.sessions();
+      if (request !== this.sessionsRequest || !this.paired.value) return;
       this.sessions.value = { status: "ready", items: listed.items, total: listed.total };
     } catch (error) {
+      if (request !== this.sessionsRequest || !this.paired.value) return;
       this.sessions.value = { status: "failed", items: [], total: 0, failure: serverFailure(error) };
     }
   }
 
   async refreshDevices(): Promise<void> {
     this.devices.value = this.demo ? DEMO_DEVICES : await listAudioDevices();
+    await this.applyDevices();
   }
 
   async select(session: string): Promise<void> {
@@ -213,11 +242,17 @@ export class App {
         // macOS asks once, in its own dialog; after a "no" only System Settings can change it.
         await this.shell.askMicrophone();
       }
-      await this.controller.start({
+      this.appliedMic = this.mic.value?.id;
+      this.appliedOutput = this.output.value?.id;
+      // From here the call itself says it is starting. Holding the flag any longer would ignore
+      // the next tap for as long as an attempt the person already gave up on takes to time out.
+      const started = this.controller.start({
         session: name,
-        micDeviceId: this.mic.value?.id,
-        outputDeviceId: this.output.value?.id,
+        micDeviceId: this.appliedMic,
+        outputDeviceId: this.appliedOutput,
       });
+      this.starting = false;
+      await started;
       // Device names are only readable once the microphone was allowed.
       void this.refreshDevices();
     } finally {
@@ -225,8 +260,9 @@ export class App {
     }
   }
 
-  hangUp(): Promise<void> {
-    return this.controller.hangUp();
+  async hangUp(): Promise<void> {
+    await this.controller.hangUp();
+    void this.controller.endStrayCalls();
   }
 
   toggleMute(): void {
@@ -242,8 +278,15 @@ export class App {
     return this.controller.cancelWork(turnId);
   }
 
-  approve(approvalId: string): Promise<void> {
-    return this.controller.approve(approvalId);
+  /** When a tap on "approve" starts to count for this request. Until then the button is not live. */
+  approveReadyAt(approvalId: string): number {
+    const item = this.call.value.approvals.find((approval) => approval.id === approvalId);
+    return Math.max(item?.receivedAt ?? 0, this.raisedAt) + APPROVE_GUARD_MS;
+  }
+
+  async approve(approvalId: string): Promise<void> {
+    if (this.clock() < this.approveReadyAt(approvalId)) return;
+    await this.controller.approve(approvalId);
   }
 
   deny(approvalId: string): Promise<void> {
@@ -262,12 +305,21 @@ export class App {
 
   async chooseMic(device: AudioDevice | undefined): Promise<void> {
     const chosen = device && !device.isDefault ? device : undefined;
+    if (isInCall(this.call.value)) {
+      try {
+        // Switched first, kept only if it opened: the name on screen is the microphone in use.
+        await this.controller.setMicrophone(chosen?.id);
+      } catch {
+        return;
+      }
+    }
+    this.appliedMic = chosen?.id;
     await this.shell.saveSettings({ micId: chosen?.id ?? "", micLabel: chosen?.label ?? "" });
-    if (isInCall(this.call.value)) await this.controller.setMicrophone(chosen?.id).catch(() => undefined);
   }
 
   async chooseOutput(device: AudioDevice | undefined): Promise<void> {
     const chosen = device && !device.isDefault ? device : undefined;
+    this.appliedOutput = chosen?.id;
     await this.shell.saveSettings({ outputId: chosen?.id ?? "", outputLabel: chosen?.label ?? "" });
     this.cues.setOutput(chosen?.id);
     await this.controller.setOutput(chosen?.id);
@@ -297,8 +349,39 @@ export class App {
     document.documentElement.dataset.theme = state.dark ? "dark" : "light";
     document.documentElement.dataset.platform = state.platform;
     document.documentElement.lang = state.settings.language;
-    // A key was saved or removed while the panel was open.
-    if (before && before.pairing.paired !== state.pairing.paired) void this.refreshSessions();
+    // A key was saved, replaced or removed while the panel was open: the list is another one now.
+    if (
+      before &&
+      (before.pairing.paired !== state.pairing.paired ||
+        before.pairing.savedAt !== state.pairing.savedAt ||
+        before.pairing.hint !== state.pairing.hint ||
+        before.settings.serverUrl !== state.settings.serverUrl)
+    ) {
+      this.sessions.value = { status: "idle", items: [], total: 0 };
+      void this.refreshSessions();
+    }
+  }
+
+  /**
+   * The saved microphone and output, once they can be found. A device plugged in after the call
+   * started, or a list that arrived after the settings, would otherwise be named on screen and
+   * not used.
+   */
+  private async applyDevices(): Promise<void> {
+    const output = this.output.value?.id;
+    this.cues.setOutput(output);
+    if (!isInCall(this.call.value)) return;
+    if (output !== this.appliedOutput) {
+      this.appliedOutput = output;
+      await this.controller.setOutput(output);
+    }
+    const mic = this.mic.value?.id;
+    // Only towards the saved device coming back. When it goes away the call moves by itself.
+    if (mic === undefined) this.appliedMic = undefined;
+    else if (mic !== this.appliedMic) {
+      this.appliedMic = mic;
+      await this.controller.setMicrophone(mic).catch(() => undefined);
+    }
   }
 
   private onCall(view: CallView): void {
@@ -306,27 +389,30 @@ export class App {
     this.call.value = view;
     this.report(view);
     if (before.phase !== "ended" && view.phase === "ended") this.remember(view);
-    // A call that fails, or ends on its own, must not do so behind a hidden panel.
-    if (
-      before.phase !== view.phase &&
-      (view.phase === "failed" || (view.phase === "ended" && view.endReason !== "ended"))
-    ) {
-      void this.shell.showPanel();
+    // A call that fails, or that anyone but the person ends, must not do so behind a hidden panel.
+    if (before.phase !== view.phase && (view.phase === "failed" || (view.phase === "ended" && !view.endedByYou))) {
+      this.raise();
     }
   }
 
   private onCue(cue: Cue): void {
     this.cues.play(cue);
-    // Nothing is said aloud about a request or a late result: bring the panel up.
-    if (cue === "approval" || cue === "result") void this.shell.showPanel();
+    // Nothing is said aloud about a request, a late result or a cap getting close: bring the panel up.
+    if (cue === "approval" || cue === "result" || cue === "warning") this.raise();
   }
 
-  private tick(): void {
+  /** The app shows the panel by itself. Once per reason: the person may hide it again. */
+  private raise(): void {
+    // A panel that pops up under the pointer must not turn a click meant for something else into a yes.
+    if (!this.panelVisible) this.raisedAt = this.clock();
+    void this.shell.showPanel();
+  }
+
+  /** One second went by. */
+  tick(): void {
     this.now.value = this.clock();
-    if (this.budget.value.warning) {
-      this.controller.warnOnce();
-      void this.shell.showPanel();
-    }
+    const warning = this.budget.value.warning;
+    if (warning) this.controller.warnOnce(warning);
   }
 
   private report(view: CallView): void {

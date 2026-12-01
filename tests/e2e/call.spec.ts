@@ -243,17 +243,64 @@ test("shows why when the server ends the call", async () => {
   await expect(root(panel)).toHaveAttribute("data-phase", "idle");
 });
 
-test("ends a call it left open, then calls again", async () => {
+test("ends the call on the server when the page that held it is loaded again, then calls again", async () => {
   const panel = await liveCall("casa");
   const first = rig.gateway.call.id;
-  // The window is reloaded mid-call: the call stays open on the server.
+  // The window is reloaded mid-call. Nothing in the page can hang up any more: the shell does.
   await panel.reload();
+  await expect.poll(() => rig.gateway.calls.get(first)?.state).toBe("ended");
   await expect(root(panel)).toHaveAttribute("data-sessions", "ready");
-  expect(rig.gateway.calls.get(first)?.state).toBe("active");
+  await expect(root(panel)).toHaveAttribute("data-phase", "idle");
   await panel.locator('[data-session="casa"]').click();
   await expect(root(panel)).toHaveAttribute("data-phase", "live", { timeout: 20_000 });
-  expect(rig.gateway.calls.get(first)?.state).toBe("ended");
   expect(rig.gateway.call.id).not.toBe(first);
+  // The cleanup of the old call does not take the new one with it.
+  await panel.waitForTimeout(1500);
+  expect(rig.gateway.call.state).toBe("active");
+  await expect(root(panel)).toHaveAttribute("data-phase", "live");
+});
+
+test("ends a call left open by an earlier run before it blocks the next one", async () => {
+  const panel = await pairedPanel();
+  // Opened by this device and never ended: the app was killed mid-call.
+  const leftover = rig.gateway.openCall("casa");
+  await panel.reload();
+  await expect(root(panel)).toHaveAttribute("data-sessions", "ready");
+  await expect.poll(() => rig.gateway.calls.get(leftover)?.state).toBe("ended");
+});
+
+test("quitting during a call ends it on the server first, whichever way the app is quit", async () => {
+  await liveCall();
+  const call = rig.gateway.call.id;
+  // Not the menu-bar item: the path Cmd+Q, the Dock and a logout take.
+  const closed = rig.app.waitForEvent("close");
+  await rig.app.evaluate(({ app }) => app.quit());
+  await closed;
+  expect(rig.gateway.calls.get(call)?.state).toBe("ended");
+});
+
+test("a crash of the page that held the call ends it on the server and brings the panel back", async () => {
+  await liveCall();
+  const call = rig.gateway.call.id;
+  await rig.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("/panel.html"));
+    window?.webContents.forcefullyCrashRenderer();
+  });
+  await expect.poll(() => rig.gateway.calls.get(call)?.state).toBe("ended");
+  // The page is loaded again and can call. Asked through the shell: the test's own handle on the
+  // page died with it.
+  const inPanel = (script: string) =>
+    rig.app.evaluate(async ({ BrowserWindow }, code) => {
+      const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("/panel.html"));
+      if (!window || window.webContents.isCrashed()) return "crashed";
+      return String(await window.webContents.executeJavaScript(code).catch(() => "not ready"));
+    }, script);
+  const attribute = (name: string) => `document.querySelector("[data-panel]")?.getAttribute("${name}") ?? ""`;
+  await expect.poll(() => inPanel(attribute("data-sessions")), { timeout: 20_000 }).toBe("ready");
+  expect(await inPanel(attribute("data-phase"))).toBe("idle");
+  await inPanel(`document.querySelector('[data-session="main"]').click()`);
+  await expect.poll(() => inPanel(attribute("data-phase")), { timeout: 20_000 }).toBe("live");
+  expect(rig.gateway.call.id).not.toBe(call);
 });
 
 test("says the voice refused, without the provider's words", async () => {

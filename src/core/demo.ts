@@ -60,7 +60,7 @@ export class DemoCall implements CallController {
   private decide: ((decision: "approved" | "rejected") => void) | null = null;
   /** Drops the request that is waiting for an answer, when its work is cancelled. */
   private withdraw: (() => void) | null = null;
-  private warned = false;
+  private warned = new Set<string>();
 
   constructor(options: DemoOptions = {}) {
     this.options = options;
@@ -238,7 +238,7 @@ export class DemoCall implements CallController {
     this.decide = null;
     if (view.phase === "starting") this.dispatch({ type: "reset" });
     else {
-      this.dispatch({ type: "ended-locally", reason: "ended", at: this.now() });
+      this.dispatch({ type: "ended-locally", reason: "ended", at: this.now(), byYou: true });
       this.cue("ended");
     }
   }
@@ -305,9 +305,9 @@ export class DemoCall implements CallController {
     this.dispatch({ type: "notice-clear" });
   }
 
-  warnOnce(): void {
-    if (this.warned) return;
-    this.warned = true;
+  warnOnce(kind: "time" | "cost"): void {
+    if (this.warned.has(kind)) return;
+    this.warned.add(kind);
     this.cue("warning");
   }
 
@@ -441,7 +441,7 @@ export class DemoCall implements CallController {
     this.cancelled.clear();
     this.decide = null;
     this.withdraw = null;
-    this.warned = false;
+    this.warned.clear();
   }
 
   private cue(cue: Cue): void {

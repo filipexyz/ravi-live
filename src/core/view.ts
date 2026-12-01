@@ -112,6 +112,8 @@ export interface CallView {
   endedAt?: number;
   /** Server reason (`ended`, `limit`, `provider_closed`, ...) or a local one (`connection_lost`). */
   endReason?: string;
+  /** The person hung up. Every other end is news to them, whatever its reason says. */
+  endedByYou?: boolean;
   link: LinkState;
   /** The event stream is connected. When false the lanes may be stale. */
   streamUp: boolean;

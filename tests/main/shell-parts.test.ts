@@ -1,0 +1,91 @@
+import type { MenuItemConstructorOptions } from "electron";
+import { describe, expect, it } from "vitest";
+import { appMenuTemplate } from "../../src/main/app-menu.js";
+import { callLive, callOpen, IDLE_BADGE, sanitizeBadge } from "../../src/main/badge.js";
+
+describe("what a window reports about its call", () => {
+  it("is taken as told only where it is well formed", () => {
+    expect(
+      sanitizeBadge({ phase: "live", session: "casa", startedAt: 5, muted: true, approvals: 2, working: true }),
+    ).toEqual({ phase: "live", session: "casa", startedAt: 5, muted: true, approvals: 2, working: true });
+    expect(sanitizeBadge(null)).toEqual({ ...IDLE_BADGE, startedAt: undefined });
+    expect(
+      sanitizeBadge({
+        phase: "exploding",
+        session: "x".repeat(500),
+        startedAt: Number.NaN,
+        muted: "yes",
+        approvals: 1e9,
+        working: 1,
+      }),
+    ).toEqual({
+      phase: "idle",
+      session: "x".repeat(120),
+      startedAt: undefined,
+      muted: false,
+      approvals: 99,
+      working: false,
+    });
+    expect(sanitizeBadge({ phase: "live", approvals: -3 }).approvals).toBe(0);
+  });
+
+  it("knows when a call is open on the server and when there is one to mute", () => {
+    const badge = (phase: string) => sanitizeBadge({ phase });
+    expect(
+      ["idle", "starting", "live", "reconnecting", "ended", "failed"].map((phase) => callOpen(badge(phase))),
+    ).toEqual([false, true, true, true, false, false]);
+    expect(
+      ["idle", "starting", "live", "reconnecting", "ended", "failed"].map((phase) => callLive(badge(phase))),
+    ).toEqual([false, false, true, true, false, false]);
+  });
+});
+
+describe("the application menu", () => {
+  const build = (packaged: boolean, calls: string[] = []) =>
+    appMenuTemplate({
+      name: "Ravi Voz",
+      language: "pt-BR",
+      packaged,
+      onSettings: () => calls.push("settings"),
+      onQuit: () => calls.push("quit"),
+    });
+  const flat = (template: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
+    template.flatMap((item) => [item, ...flat((item.submenu as MenuItemConstructorOptions[] | undefined) ?? [])]);
+
+  it("has no way to reload the page that holds the call, and no developer tools in a build someone runs", () => {
+    const roles = flat(build(true)).map((item) => item.role);
+    expect(roles).not.toContain("reload");
+    expect(roles).not.toContain("forceReload");
+    expect(roles).not.toContain("toggleDevTools");
+    expect(flat(build(false)).map((item) => item.role)).toContain("toggleDevTools");
+    expect(flat(build(false)).map((item) => item.role)).not.toContain("reload");
+  });
+
+  it("quits through the app's own way out, which hangs up first", () => {
+    const calls: string[] = [];
+    const items = flat(build(true, calls));
+    // The stock `quit` role would skip that.
+    expect(items.map((item) => item.role)).not.toContain("quit");
+    const quit = items.find((item) => item.accelerator === "Command+Q");
+    expect(quit?.label).toBe("Encerrar Ravi Voz");
+    quit?.click?.({} as never, undefined, {} as never);
+    items.find((item) => item.accelerator === "Command+,")?.click?.({} as never, undefined, {} as never);
+    expect(calls).toEqual(["quit", "settings"]);
+  });
+
+  it("lets a key be pasted into the pairing window", () => {
+    const roles = flat(build(true)).map((item) => item.role);
+    for (const role of ["cut", "copy", "paste", "selectAll", "undo"]) expect(roles).toContain(role);
+  });
+
+  it("speaks the language chosen", () => {
+    const english = appMenuTemplate({
+      name: "Ravi Voz",
+      language: "en",
+      packaged: true,
+      onSettings: () => undefined,
+      onQuit: () => undefined,
+    });
+    expect(flat(english).map((item) => item.label)).toContain("Quit Ravi Voz");
+  });
+});

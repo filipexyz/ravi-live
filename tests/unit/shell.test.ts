@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLoopback, isRelayedPath, normalizeServerUrl } from "../../src/shared/shell.js";
+import { isInsecure, isLoopback, isRelayedPath, normalizeServerUrl } from "../../src/shared/shell.js";
 
 describe("isRelayedPath", () => {
   it("lets the voice commands, the call stream and the version probe through", () => {
@@ -37,12 +37,35 @@ describe("normalizeServerUrl", () => {
     expect(normalizeServerUrl("https://casa.exemplo.com.br/ravi/")).toBe("https://casa.exemplo.com.br/ravi");
   });
 
+  it("assumes TLS for anything that is not this machine", () => {
+    // The key rides on every request: a bare name must not mean "in clear".
+    expect(normalizeServerUrl("ravi.exemplo.com.br")).toBe("https://ravi.exemplo.com.br");
+    expect(normalizeServerUrl("192.168.0.10:4211")).toBe("https://192.168.0.10:4211");
+    expect(normalizeServerUrl("mac-mini.local:4211/ravi/")).toBe("https://mac-mini.local:4211/ravi");
+    expect(normalizeServerUrl("[::1]:4211")).toBe("http://[::1]:4211");
+    expect(normalizeServerUrl("LOCALHOST:4211")).toBe("http://localhost:4211");
+    // Typed in full, it is what the person typed.
+    expect(normalizeServerUrl("http://192.168.0.10:4211")).toBe("http://192.168.0.10:4211");
+  });
+
   it("refuses anything that is not a plain http address", () => {
     expect(normalizeServerUrl("")).toBeNull();
     expect(normalizeServerUrl("file:///etc/passwd")).toBeNull();
     expect(normalizeServerUrl("javascript://alert(1)")).toBeNull();
     expect(normalizeServerUrl("http://user:pass@host")).toBeNull();
     expect(normalizeServerUrl("http://")).toBeNull();
+  });
+});
+
+describe("isInsecure", () => {
+  it("is plain http to another machine, and nothing else", () => {
+    expect(isInsecure("http://192.168.0.10:4211")).toBe(true);
+    expect(isInsecure("http://ravi.exemplo.com.br")).toBe(true);
+    expect(isInsecure("https://ravi.exemplo.com.br")).toBe(false);
+    expect(isInsecure("http://127.0.0.1:4211")).toBe(false);
+    expect(isInsecure("http://localhost:4211")).toBe(false);
+    expect(isInsecure("http://[::1]:4211")).toBe(false);
+    expect(isInsecure("nonsense")).toBe(false);
   });
 });
 

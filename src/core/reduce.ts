@@ -44,7 +44,7 @@ export type CallAction =
   /** The call did not open. */
   | { type: "failed"; code: string; detail?: string; at: number }
   /** The app ended the call, or lost it for good, without a `call.ended` from the server. */
-  | { type: "ended-locally"; reason: string; at: number }
+  | { type: "ended-locally"; reason: string; at: number; byYou?: boolean }
   | { type: "reset" }
   | { type: "event"; event: VoiceEventLike; at: number };
 
@@ -102,8 +102,10 @@ export function reduce(view: CallView, action: CallAction): CallView {
         streamUp: false,
         failure: { code: action.code, detail: action.detail, at: action.at },
       };
-    case "ended-locally":
-      return endCall(view, action.reason, action.at);
+    case "ended-locally": {
+      const ended = endCall(view, action.reason, action.at);
+      return action.byYou && ended.phase === "ended" ? { ...ended, endedByYou: true } : ended;
+    }
     case "reset":
       return emptyCall(view.session);
     case "event":

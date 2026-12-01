@@ -8,6 +8,8 @@ export interface PanelOptions {
   position?: { x: number; y: number };
   onMoved(position: { x: number; y: number }): void;
   onVisibility(visible: boolean): void;
+  /** The page that held the call is gone: it crashed, or it was loaded again. */
+  onGone(): void;
 }
 
 const INITIAL = { width: 440, height: 96 };
@@ -15,15 +17,19 @@ const LIMITS = { minWidth: 280, maxWidth: 480, minHeight: 48, maxHeight: 640 };
 const EDGE = 14;
 
 /**
- * The floating panel: a small window that stays above the others and does not take the keyboard
- * or the front from the app the person is working in. It also hosts the call, so hiding it never
- * ends anything.
+ * The floating panel: a small window that stays above the others and never takes the front from
+ * the app the person is working in. It also hosts the call, so hiding it never ends anything.
+ *
+ * The keyboard follows the call. With no call the panel is a picker: opened by the shortcut it
+ * takes the keyboard, like any search field. During a call it cannot take it at all, so a click on
+ * Mute does not send the next keystrokes of whatever the person was typing into the panel.
  */
 export class Panel {
   readonly window: BrowserWindow;
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
   private placed = false;
   private quitting = false;
+  private keyboard = true;
 
   constructor(private readonly options: PanelOptions) {
     const mac = process.platform === "darwin";
@@ -74,6 +80,18 @@ export class Panel {
         if (x !== undefined && y !== undefined) this.options.onMoved({ x, y });
       }, 400);
     });
+    const contents = this.window.webContents;
+    contents.on("render-process-gone", () => {
+      this.options.onGone();
+      // A dead page is a blank window that hangs up nothing: bring it back.
+      if (!this.quitting && !this.window.isDestroyed()) contents.reload();
+    });
+    let loaded = false;
+    contents.on("did-start-navigation", (details) => {
+      if (!details.isMainFrame || details.isSameDocument) return;
+      if (loaded) this.options.onGone();
+      loaded = true;
+    });
     void this.window.loadURL(options.url);
   }
 
@@ -83,12 +101,30 @@ export class Panel {
 
   show(by: "hotkey" | "tray" | "app"): void {
     if (this.window.isDestroyed()) return;
+    // Already there: nothing to announce, and nothing for the page to load again.
+    if (this.window.isVisible()) return;
     if (!this.placed) this.place();
-    // Shown without becoming the active window.
-    this.window.showInactive();
+    // Asked for by the person with no call on: ready to type in. Otherwise it only appears.
+    if (this.keyboard && by !== "app") this.window.show();
+    else this.window.showInactive();
     this.window.moveTop();
     this.send({ type: "shown", by });
     this.options.onVisibility(true);
+  }
+
+  /** Whether the panel may take the keyboard. Off for as long as a call is open. */
+  setKeyboard(allowed: boolean): void {
+    if (this.keyboard === allowed || this.window.isDestroyed()) return;
+    this.keyboard = allowed;
+    // Elsewhere a window that cannot be focused stops behaving like a window.
+    if (process.platform !== "darwin") return;
+    const held = !allowed && this.window.isFocused();
+    this.window.setFocusable(allowed);
+    if (held) {
+      // The click that started the call left the keyboard here: hand it back to the app in front.
+      this.window.blur();
+      this.window.moveTop();
+    }
   }
 
   hide(): void {

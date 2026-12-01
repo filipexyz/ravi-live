@@ -86,7 +86,12 @@ function Bench() {
       {openApprovals(call).map((item) => (
         <div key={item.id} data-approval={item.id} data-status={item.status}>
           <pre style={{ whiteSpace: "pre-wrap" }}>{item.text}</pre>
-          <button type="button" data-action="approve" onClick={() => void app.approve(item.id)}>
+          <button
+            type="button"
+            data-action="approve"
+            disabled={app.now.value < app.approveReadyAt(item.id)}
+            onClick={() => void app.approve(item.id)}
+          >
             aprovar
           </button>
           <button type="button" data-action="deny" onClick={() => void app.deny(item.id)}>

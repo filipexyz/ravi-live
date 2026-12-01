@@ -24,6 +24,7 @@ export interface CallController {
   setOutput(deviceId: string | undefined): Promise<void>;
   dismiss(): void;
   clearNotice(): void;
-  warnOnce(): void;
+  /** One cue per call for each cap that gets close: the time, the cost. */
+  warnOnce(kind: "time" | "cost"): void;
   dispose(): void;
 }

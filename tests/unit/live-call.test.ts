@@ -550,11 +550,48 @@ describe("ending", () => {
     expect(call.view.captions).toEqual([]);
   });
 
-  it("cues the limit warning once", async () => {
+  it("cues each limit warning once: the time, and later the cost", async () => {
     const { call, cues } = await live();
-    call.warnOnce();
-    call.warnOnce();
+    call.warnOnce("cost");
+    call.warnOnce("cost");
     expect(cues.filter((cue) => cue === "warning")).toHaveLength(1);
+    // A second cap getting close is news of its own.
+    call.warnOnce("time");
+    call.warnOnce("time");
+    expect(cues.filter((cue) => cue === "warning")).toHaveLength(2);
+  });
+
+  it("warns about nothing when there is no call", async () => {
+    const { call, cues } = rig();
+    call.warnOnce("time");
+    expect(cues).toEqual([]);
+  });
+
+  it("tells a hang-up from an end the person did not ask for, even when the server calls both 'ended'", async () => {
+    const mine = await live();
+    await mine.call.hangUp();
+    expect(mine.call.view).toMatchObject({ phase: "ended", endReason: "ended", endedByYou: true });
+
+    // `ravi voice calls end` on the server: the same reason, but news to the person.
+    const theirs = await live();
+    theirs.voice.call.emit("call.ended", { reason: "ended" });
+    expect(theirs.call.view).toMatchObject({ phase: "ended", endReason: "ended" });
+    expect(theirs.call.view.endedByYou).toBeUndefined();
+
+    // The next call starts clean.
+    mine.call.dismiss();
+    await mine.call.start({ session: "main" });
+    expect(mine.call.view.endedByYou).toBeUndefined();
+  });
+
+  it("says so when a chosen microphone does not open, and stays on the one it had", async () => {
+    const { call, media } = await live();
+    const first = media.mic;
+    media.micResults.push(named("NotReadableError"));
+    await expect(call.setMicrophone("scarlett")).rejects.toThrow();
+    expect(call.view.notice?.code).toBe("MIC_SWITCH_FAILED");
+    expect(first.tracks[0]?.readyState).toBe("live");
+    expect(media.peer.getSenders()[0]?.track).toBe(first.tracks[0]);
   });
 });
 

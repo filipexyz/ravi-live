@@ -27,3 +27,15 @@ mac:
     # A menu-bar app: no Dock icon, no app menu.
     LSUIElement: true
     NSMicrophoneUsageDescription: O Ravi usa o microfone para você conversar com as suas sessões.
+
+# What the shipped binary refuses to be turned into: a plain Node (ELECTRON_RUN_AS_NODE), a process
+# steered by NODE_OPTIONS, or one with a debugger attached. Any of the three would let another
+# program of the same user read the device key under this app's own identity. This closes the
+# cheap routes only; the rest needs a Developer ID signature and the hardened runtime.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  # The windows are served from app://ravi, never from file://.
+  grantFileProtocolExtraPrivileges: false

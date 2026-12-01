@@ -45,6 +45,11 @@ export type MicPermission = "granted" | "denied" | "not-determined" | "restricte
 export interface Pairing {
   /** A key is stored for this address. */
   paired: boolean;
+  /**
+   * A key is stored but this Mac cannot read it back (the Keychain refused, or the file was
+   * changed by hand). Pairing again is the way out.
+   */
+  unreadable?: boolean;
   /** When the key was saved. Keys last 30 days from when they were issued. */
   savedAt?: number;
   /** Last characters of the key, so the person can tell which one is stored. */
@@ -69,6 +74,8 @@ export type CheckCode =
   | "BAD_ADDRESS"
   | "SERVER_UNREACHABLE"
   | "NOT_RAVI"
+  /** Plain http to another machine: the key would cross the network readable. Asked before sending. */
+  | "INSECURE_ADDRESS"
   | "NO_KEY"
   | "KEY_EXPIRED"
   | "KEY_INVALID"
@@ -115,23 +122,29 @@ export interface Shell {
   getState(): Promise<ShellState>;
   onState(listener: (state: ShellState) => void): () => void;
   saveSettings(patch: Partial<AppSettings>): Promise<ShellState>;
-  /** Stores the address and the key, then runs the same check as `check`. */
-  pair(input: { serverUrl: string; key: string }): Promise<ConnectionCheck>;
+  /**
+   * Runs the same check as `check` and, when the server accepts the key, stores the address and
+   * the key. `allowInsecure` is the person saying yes to plain http on a network.
+   */
+  pair(input: { serverUrl: string; key: string; allowInsecure?: boolean }): Promise<ConnectionCheck>;
   /** Checks the stored pairing, or the given address and key without storing them. */
-  check(input?: { serverUrl?: string; key?: string }): Promise<ConnectionCheck>;
+  check(input?: { serverUrl?: string; key?: string; allowInsecure?: boolean }): Promise<ConnectionCheck>;
   /** Looks for a Ravi server on this machine. */
   findServer(): Promise<{ url: string; version?: string } | null>;
   forgetKey(): Promise<ShellState>;
   askMicrophone(): Promise<MicPermission>;
   openMicrophoneSettings(): Promise<void>;
   openSettings(tab?: SettingsTab): Promise<void>;
-  /** The panel's own window. Showing it never takes the keyboard from the app in front. */
+  /**
+   * The panel's own window. During a call it never takes the keyboard from the app in front, not
+   * even on a click; with no call it is a picker and takes it like any search field.
+   */
   showPanel(): Promise<void>;
   hidePanel(): Promise<void>;
   resizePanel(size: { width: number; height: number }): Promise<void>;
   reportCall(badge: CallBadge): void;
   onCommand(listener: (command: ShellCommand) => void): () => void;
-  /** The panel does not take keyboard focus, so the web clipboard is not available to it. */
+  /** In a call the panel has no keyboard focus, so the web clipboard is not available to it. */
   copyText(text: string): Promise<void>;
   /** Opens the session in the Ravi app or site that knows how to show it. */
   openExternal(url: string): Promise<void>;
@@ -195,13 +208,19 @@ export function isRelayedPath(method: string, pathname: string): boolean {
   return false;
 }
 
-/** An address the app will talk to: http or https, no credentials, no path beyond a prefix. */
+/**
+ * An address the app will talk to: http or https, no credentials, no path beyond a prefix. Typed
+ * without a scheme, an address on this machine is http and anything else is https: the device key
+ * travels in every request.
+ */
 export function normalizeServerUrl(input: string): string | null {
   const text = input.trim();
   if (!text) return null;
+  const explicit = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
   let url: URL;
   try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    url = new URL(explicit ? text : `http://${text}`);
+    if (!explicit && !isLoopbackHost(url.hostname)) url = new URL(`https://${text}`);
   } catch {
     return null;
   }
@@ -211,11 +230,24 @@ export function normalizeServerUrl(input: string): string | null {
   return `${url.protocol}//${url.host}${path}`;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
+}
+
 /** True for an address on this machine, where plain http does not leave it. */
 export function isLoopback(serverUrl: string): boolean {
   try {
-    const host = new URL(serverUrl).hostname.replace(/^\[|\]$/g, "");
-    return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
+    return isLoopbackHost(new URL(serverUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Plain http to another machine: whoever sits on the network between the two reads the key. */
+export function isInsecure(serverUrl: string): boolean {
+  try {
+    return new URL(serverUrl).protocol === "http:" && !isLoopback(serverUrl);
   } catch {
     return false;
   }
