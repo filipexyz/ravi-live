@@ -2,14 +2,18 @@
   The app icon, on the macOS grid: an 824 x 824 tile with continuous corners, centred on a 1024
   canvas, a soft shadow below it and nothing outside. Paper on ink, the dark panel's own pair.
   A dark window is as dark as the tile, so the tile carries its own edge: a soft band of paper
-  just inside the outline, wide enough to be there still when the icon is shown at 64 or 32 px.
+  just inside the outline, wide enough to be there still when the icon is shown at 64 px.
 
   The mark is a squarer sibling of the menu-bar glyph of a call, not a copy of it: brackets of
   16 by 16 units of 32 px where the glyph is 18 by 14 points, strokes of 2 units, and the same
-  idea between them, three bars about one mid-line. There is one drawing for every size, so it
-  is placed for 32 px, the size seen most: every edge of the brackets is on a 64 px line and
-  every edge of the bars on a 32 px line. At 32 px the whole mark is whole pixels. At 16 px the
-  brackets still are; the bars, half a pixel apart, run together into one block.
+  idea between them, three bars about one mid-line. It is placed for 32 px, the size seen most:
+  every edge of the brackets is on a 64 px line and every edge of the bars on a 32 px line, so
+  from 32 px up the whole mark is whole pixels. At 16 px the brackets still are; the bars, half
+  a pixel apart, run together into one block.
+
+  So this is the drawing for 64 px and up. The two sizes below have drawings of their own, on
+  whole pixels: app@16.svg for the sake of the bars, app@32.svg for the sake of the tile, whose
+  edge and shadow are less than a pixel there.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>

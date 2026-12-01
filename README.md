@@ -42,8 +42,8 @@ bun run dist       # on a Mac: release/mac-arm64/Ravi Live.app, signed ad hoc
 The app bundles three typefaces and a few libraries. Their licences ship in
 `resources/THIRD-PARTY-NOTICES.txt`; after changing a bundled dependency, run `bun run notices`.
 `bun run dist` runs two checks first and packages nothing when one fails: that file against `node_modules`,
-and the icon PNGs as a set (their sizes, glyphs of pure black, one drawing at 1x and at 2x). Neither compares
-a PNG with its SVG source, so render the icons again after changing a drawing.
+and the icons on disk against the record of what was rendered from the drawings (see "The icons"), so a
+drawing changed and not rendered again stops it.
 
 ## Check it
 
@@ -60,17 +60,28 @@ The end-to-end tests need a display; on Linux run them under `xvfb-run -a`.
 
 ## The icons
 
-The app icon and the five menu-bar glyphs are drawn as SVG in `design/icons/`. The PNGs the app ships
-(`build/icon.png`, `resources/tray/`) are rendered from them and committed:
+The app icon and the five menu-bar glyphs are drawn as SVG in `design/icons/`. The pictures rendered from
+them are committed: `build/icon.icns` (the app icon as macOS reads it), `build/icon.png` (the same at
+1024 px, for the page that shows the app) and the glyphs in `resources/tray/`.
 
 ```bash
-node tools/icons.mjs            # render the PNGs, and a preview sheet in shots/icons/
-node tools/icons.mjs --check    # that the PNGs on disk are the drawn set (the unit tests run it)
+node tools/icons.mjs            # render the PNGs and the .icns, and a preview sheet in shots/icons/
+node tools/icons.mjs --check    # that the pictures on disk are the drawn set (the unit tests run it)
 ```
+
+Rendering also writes `design/icons/rendered.json`, the SHA-256 of each drawing and of each picture made
+from it: commit it with the pictures. The check needs no browser, so it cannot draw a picture again to
+compare; it reads this record instead. A drawing changed and not rendered again fails it, and so does a
+picture that is no longer, byte for byte, the one that was rendered.
 
 Each glyph is drawn once in points, for a 2x screen (`call.svg`), and once more with its brackets on
 whole pixels for a 1x screen (`call@1x.svg`). Which glyph the menu bar shows is decided by `trayGlyph`
 in `src/main/badge.ts`.
+
+The app icon is drawn on a canvas of 1024 (`app.svg`), and once more for each of the two sizes where
+that drawing blurs: `app@16.svg` and `app@32.svg`. The `.icns` holds it at seven sizes, each rendered
+from its drawing at that many pixels. It is written here and committed so that packaging converts
+nothing: electron-builder copies the `icon.icns` it finds in `build/` as it is.
 
 ## How it is put together
 

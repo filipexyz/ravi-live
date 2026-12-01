@@ -1,10 +1,13 @@
 # Packaging for the Mac. Everything the windows need is bundled into out/ by electron-vite, so the
 # app ships without node_modules.
 appId: bot.ravi.live
+copyright: Copyright © 2026 FILIPE LABS LTDA
 directories:
   output: release
-  # The app icon is build/icon.png (1024 x 1024). electron-builder finds it there by name and makes
-  # the .icns from it, so `mac.icon` is not set. It is drawn in design/icons: node tools/icons.mjs
+  # The app icon is build/icon.icns, written by tools/icons.mjs and committed. electron-builder takes
+  # it by name and copies it as it is, so `mac.icon` is not set. From icon.png alone it would convert,
+  # with a CommonJS script in its cache, and that script dies on `require` wherever a package.json
+  # above the cache says "type": "module": in a home folder, or in this project.
   buildResources: build
 files:
   - out/**
@@ -29,6 +32,12 @@ mac:
     # A menu-bar app: no Dock icon, no app menu.
     LSUIElement: true
     NSMicrophoneUsageDescription: O Ravi usa o microfone para você conversar com as suas sessões.
+    # Electron's own Info.plist has these four in English, for what this app never asks for. The
+    # keys stay, saying so: macOS ends an app that reaches for one of these with no sentence to show.
+    NSCameraUsageDescription: O Ravi não usa a câmera. Você pode recusar este pedido.
+    NSBluetoothAlwaysUsageDescription: O Ravi não usa o Bluetooth. Você pode recusar este pedido.
+    NSBluetoothPeripheralUsageDescription: O Ravi não usa o Bluetooth. Você pode recusar este pedido.
+    NSAudioCaptureUsageDescription: O Ravi não grava o som do Mac, só ouve o microfone. Você pode recusar este pedido.
 
 # What the shipped binary refuses to be turned into: a plain Node (ELECTRON_RUN_AS_NODE), a process
 # steered by NODE_OPTIONS, or one with a debugger attached. Any of the three would let another

@@ -1,0 +1,40 @@
+{
+  "drawings": {
+    "design/icons/app.svg": "790fd927a76b1243b237e7a47a3d30b2147d04fe6868969ae57aba69f3c9c762",
+    "design/icons/app@16.svg": "ef9528b543c5a0f00568006c23978bf0ce2434a5f840211b0372b49117d6b8e0",
+    "design/icons/app@32.svg": "513a2010b309b710f4597b256d7b176829f8af8fc575c4fcf09f255586cd0ee9",
+    "design/icons/tray/attention.svg": "116b624db9faa26fdab3d6512099de943162348ca1778805a6a61e139b331285",
+    "design/icons/tray/attention@1x.svg": "180071308a18e17000c33d68bf080e1c2bc9f3581f3c8cac29c6449ba249a608",
+    "design/icons/tray/call.svg": "8ec1fcbb1fe70adb8429c07f08aa9846baea515733fa68e001fd83675fdba8ae",
+    "design/icons/tray/call@1x.svg": "63e1eb6697dbff02e721e6c04f995bf7a35a0c77e8c29bc9bcedd6ccf903a09d",
+    "design/icons/tray/idle.svg": "5facbd336a3a214b9641a48b3b8c148b79182f52ade886cefb4e59ba57966d23",
+    "design/icons/tray/idle@1x.svg": "d8a10478a7452087b0a146fe7dddf4485df8b46ab998a0f663e860c8aa0e4579",
+    "design/icons/tray/link.svg": "ddb231e65f5a31a6a5b76447987f634514c19567b4ac8ca51188a7a1cbf59c40",
+    "design/icons/tray/link@1x.svg": "e27ff052b97979c75c59146e145c0006e38fd1848aa0710deb9202f82a05c11f",
+    "design/icons/tray/muted.svg": "0b7fb7e387ee974e6bc515330fa43fbabf5585206708eb41668738a374726c48",
+    "design/icons/tray/muted@1x.svg": "ca5f1b688e03746e5c61e4ca1f347094bd740bd72ae23acee6068aa1b75a5fc1"
+  },
+  "pictures": {
+    "resources/tray/idleTemplate.png": "131e88c2c40e76fd7edd23c1b6b6786970d4d803155ca0a43b624af04396742b",
+    "resources/tray/idleTemplate@2x.png": "34b29eb84783e76ea67e17a387429f16a889a37c1ae04827d59f73ab6ef7de86",
+    "resources/tray/callTemplate.png": "e5f9acc151a1e3a5f1906afb38e5e0e28d784ab4adbad109251cf818588bf6b0",
+    "resources/tray/callTemplate@2x.png": "3b9b2b684ce743d8d583bc339c6f26351a7e67ac2f56e032a8dd37ce107e7037",
+    "resources/tray/mutedTemplate.png": "3e04533a5f1ebd15522bd5aaa703961fa62d12aa63af2ea1d31fb2e7a5ec84f2",
+    "resources/tray/mutedTemplate@2x.png": "aadc4c898d4ffd3bd2759da9bfc098d65c8d9d764e9a9af00cd5c9d111cd379a",
+    "resources/tray/attentionTemplate.png": "e39b81ed5b4a8f65a4367037cc1a8a72b92330010dee2e1098f279e0f7974c30",
+    "resources/tray/attentionTemplate@2x.png": "567417ed177406715ed62d0fd0cec15b4824778c280689f969c48c071c8ed3d2",
+    "resources/tray/linkTemplate.png": "2fba4ef637cd90cd3103b57a428f51279e98985f9fd7c27fe4a73aef3bd72e2c",
+    "resources/tray/linkTemplate@2x.png": "3397ff3fb149044163ca66927a7099e9d02ffc7761775ac5c1ebee202bfe0839",
+    "build/icon.png": "36f6c895efebff858edccca7623066aec2754253fe4da025c754413959f24066",
+    "build/icon.icns ic04": "92e031c0c834e36c8293158359f3136cfa628dd59507a571423ae9a111e033d8",
+    "build/icon.icns ic05": "16bf541bed05c6b3f17fdf37de33e1a02fb5d40668444bb1a6eb452539f9fb86",
+    "build/icon.icns ic07": "7ba9bc403a2f3563101076f92e6d53edd7ab73546d4a44bf85e6994c6ce0a145",
+    "build/icon.icns ic08": "bac396bab4ad3d0fb6797edaaeee3be8af0319bcc3528eb6cf06ca347ed22d64",
+    "build/icon.icns ic09": "f1eaa74f5258a6d36c303a8a241072acce40e49326f596c97b3b335736e6fd1d",
+    "build/icon.icns ic10": "36f6c895efebff858edccca7623066aec2754253fe4da025c754413959f24066",
+    "build/icon.icns ic11": "34741be2c45a33526dfdbf0993da09d3c33f261ea54922cc4f4ce6b549b1884f",
+    "build/icon.icns ic12": "6c0dbb2293d4d6727745e6856eefda1420e55b130b00a0f25401579daaa3bd54",
+    "build/icon.icns ic13": "bac396bab4ad3d0fb6797edaaeee3be8af0319bcc3528eb6cf06ca347ed22d64",
+    "build/icon.icns ic14": "f1eaa74f5258a6d36c303a8a241072acce40e49326f596c97b3b335736e6fd1d"
+  }
+}
