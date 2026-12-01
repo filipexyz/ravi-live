@@ -1,0 +1,29 @@
+# Packaging for the Mac. Everything the windows need is bundled into out/ by electron-vite, so the
+# app ships without node_modules.
+appId: bot.ravi.live
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - resources/**
+  - package.json
+  - "!node_modules/**"
+asar: true
+npmRebuild: false
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dir
+      arch: arm64
+  # No certificate yet: sign ad hoc, which Apple silicon requires at the least. Each build then has
+  # a new signature, so macOS asks for the microphone and the keychain again after a rebuild.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  minimumSystemVersion: "13.0"
+  darkModeSupport: true
+  extendInfo:
+    # A menu-bar app: no Dock icon, no app menu.
+    LSUIElement: true
+    NSMicrophoneUsageDescription: O Ravi usa o microfone para você conversar com as suas sessões.
