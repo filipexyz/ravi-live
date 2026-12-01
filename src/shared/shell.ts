@@ -71,7 +71,7 @@ export interface ShellState {
   /** The mute shortcut is held only during a call: false outside one is not a fault. */
   muteHotkeyActive: boolean;
   /** There is a call to mute right now. With it, a mute shortcut that is not held is one another app has. */
-  callLive?: boolean;
+  callLive: boolean;
   appVersion: string;
   platform: "darwin" | "linux" | "win32" | "web";
   /** The system's appearance right now. */

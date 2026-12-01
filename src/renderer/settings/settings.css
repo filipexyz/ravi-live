@@ -14,17 +14,16 @@ body {
   --ink: var(--window-ink);
   --ink-2: var(--window-ink-2);
   --field: var(--window-field);
-  /* The window's own: its third ink (the shared one is under 4.5:1 on the light window), the
-     wash behind red text, the chosen segment, its wider margin column, the column of a sign. */
-  --ink-3: rgba(236, 234, 228, 0.62);
-  --stop-wash: rgba(255, 141, 126, 0.14);
-  --stop-edge: rgba(255, 141, 126, 0.42);
-  --chosen: rgba(236, 234, 228, 0.17);
-  --chosen-edge: rgba(236, 234, 228, 0.1);
+  --ink-3: var(--window-ink-3);
+  --stop-wash: var(--window-stop-wash);
+  --stop-edge: var(--window-stop-edge);
+  --chosen: var(--window-chosen);
+  --chosen-edge: var(--window-chosen-edge);
+  /* The window's own measures: its wider margin column, the column of a sign. */
   --gutter: 96px;
   --side: 28px;
   --sign: 20px;
-  /* The shared label size is 10 px; nothing in this window goes under 11. */
+  /* Nothing in this window goes under 11 px, whatever the shared label size becomes. */
   --t-small: max(11px, var(--t-label));
 
   position: absolute;
@@ -39,13 +38,6 @@ body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;
-}
-:root[data-theme="light"] .settings {
-  --ink-3: rgba(27, 26, 22, 0.66);
-  --stop-wash: rgba(179, 39, 30, 0.1);
-  --stop-edge: rgba(179, 39, 30, 0.4);
-  --chosen: #ffffff;
-  --chosen-edge: rgba(27, 26, 22, 0.16);
 }
 
 /* ---------------------------------------------------------------------------

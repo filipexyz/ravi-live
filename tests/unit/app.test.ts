@@ -32,6 +32,7 @@ class FakeShell {
       micPermission: "granted",
       hotkeyActive: true,
       muteHotkeyActive: false,
+      callLive: false,
       appVersion: "test",
       platform: "darwin",
       dark: true,

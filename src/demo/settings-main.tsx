@@ -14,13 +14,6 @@ import { createSceneShell, SETTINGS_SCENES, type Stage, sceneDevices } from "./s
  * `window.__scenes` lists the scenes; `window.__sceneReady` turns true once the scene is on
  * screen and settled.
  */
-declare global {
-  interface Window {
-    __scenes?: string[];
-    __sceneReady?: boolean;
-  }
-}
-
 const query = new URLSearchParams(window.location.search);
 const theme = query.get("theme");
 const dark = theme ? theme === "dark" : (window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);

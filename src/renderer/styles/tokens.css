@@ -60,7 +60,11 @@
   --window: #232426;
   --window-ink: #eceae4;
   --window-ink-2: rgba(236, 234, 228, 0.76);
-  --window-ink-3: rgba(236, 234, 228, 0.58);
+  --window-ink-3: rgba(236, 234, 228, 0.62);
+  --window-stop-wash: rgba(255, 141, 126, 0.14);
+  --window-stop-edge: rgba(255, 141, 126, 0.42);
+  --window-chosen: rgba(236, 234, 228, 0.17);
+  --window-chosen-edge: rgba(236, 234, 228, 0.1);
   --window-field: rgba(0, 0, 0, 0.3);
   --shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.1),
@@ -92,7 +96,11 @@
   --window: #f4f2ee;
   --window-ink: #1b1a16;
   --window-ink-2: rgba(27, 26, 22, 0.76);
-  --window-ink-3: rgba(27, 26, 22, 0.6);
+  --window-ink-3: rgba(27, 26, 22, 0.66);
+  --window-stop-wash: rgba(179, 39, 30, 0.1);
+  --window-stop-edge: rgba(179, 39, 30, 0.4);
+  --window-chosen: #ffffff;
+  --window-chosen-edge: rgba(27, 26, 22, 0.16);
   --window-field: #ffffff;
   --shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.7),

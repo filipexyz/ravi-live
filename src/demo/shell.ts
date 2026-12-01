@@ -16,6 +16,7 @@ export function createDemoShell(): DemoShell {
     micPermission: "granted",
     hotkeyActive: true,
     muteHotkeyActive: false,
+    callLive: false,
     appVersion: "demo",
     platform: "web",
     dark: dark?.matches ?? false,
@@ -41,8 +42,8 @@ export function createDemoShell(): DemoShell {
       publish();
       return state;
     },
-    pair: async () => ({ code: "OK", reached: true, authorized: true, serverVersion: "0.1.0", sessions }),
-    check: async () => ({ code: "OK", reached: true, authorized: true, serverVersion: "0.1.0", sessions }),
+    pair: async () => ({ code: "OK", reached: true, authorized: true, serverVersion: "0.1.0", sessions, live: true }),
+    check: async () => ({ code: "OK", reached: true, authorized: true, serverVersion: "0.1.0", sessions, live: true }),
     findServer: async () => ({ url: "http://127.0.0.1:4211", version: "0.1.0" }),
     forgetKey: async () => state,
     askMicrophone: async () => "granted",

@@ -21,8 +21,6 @@ import "./demo.css";
 
 declare global {
   interface Window {
-    __scenes: string[];
-    __sceneReady: boolean;
     __raviApp?: App;
   }
 }
