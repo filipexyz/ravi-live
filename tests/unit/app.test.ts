@@ -35,6 +35,7 @@ class FakeShell {
       appVersion: "test",
       platform: "darwin",
       dark: true,
+      panelAnchor: "top",
     };
   }
 

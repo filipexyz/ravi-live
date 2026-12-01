@@ -133,6 +133,7 @@ async function start(): Promise<void> {
     url: `${APP_ORIGIN}/panel.html`,
     position: settings.get().panelPosition,
     onMoved: (position) => settings.save({ panelPosition: position }),
+    onAnchor: () => broadcast(),
     onVisibility: () => undefined,
     onGone: () => panelGone(),
   });
@@ -227,6 +228,7 @@ function state(): ShellState {
     appVersion: app.getVersion(),
     platform: process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "win32" : "linux",
     dark: nativeTheme.shouldUseDarkColors,
+    panelAnchor: panel?.anchor ?? "top",
   };
 }
 
@@ -275,7 +277,7 @@ function openSettings(tab: SettingsTab = "pairing"): void {
     maximizable: false,
     fullscreenable: false,
     show: false,
-    title: "Ravi Voz",
+    title: "Ravi Live",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#17181c" : "#f4f3f0",
     webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },

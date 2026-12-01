@@ -60,9 +60,10 @@ export function sanitize(input: unknown): AppSettings {
     settings.outputId = outputId;
     settings.outputLabel = text(raw.outputLabel) ?? "";
   }
-  const position = raw.panelPosition as { x?: unknown; y?: unknown } | undefined;
+  const position = raw.panelPosition as { x?: unknown; y?: unknown; anchor?: unknown } | undefined;
   if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
     settings.panelPosition = { x: Math.round(Number(position.x)), y: Math.round(Number(position.y)) };
+    if (position.anchor === "bottom") settings.panelPosition.anchor = "bottom";
   }
   return settings;
 }

@@ -1,12 +1,15 @@
 import { BrowserWindow, screen } from "electron";
-import type { ShellCommand } from "../shared/shell.js";
+import type { PanelAnchor, ShellCommand } from "../shared/shell.js";
 import { IPC } from "../shared/shell.js";
+import { anchorOf, EDGE, heldPoint, resizedBounds, restoredOrigin } from "./panel-place.js";
 
 export interface PanelOptions {
   preload: string;
   url: string;
-  position?: { x: number; y: number };
-  onMoved(position: { x: number; y: number }): void;
+  position?: { x: number; y: number; anchor?: PanelAnchor };
+  onMoved(position: { x: number; y: number; anchor: PanelAnchor }): void;
+  /** The edge the panel holds changed: its page lays itself out the other way round. */
+  onAnchor(anchor: PanelAnchor): void;
   onVisibility(visible: boolean): void;
   /** The page that held the call is gone: it crashed, or it was loaded again. */
   onGone(): void;
@@ -14,7 +17,6 @@ export interface PanelOptions {
 
 const INITIAL = { width: 440, height: 96 };
 const LIMITS = { minWidth: 280, maxWidth: 480, minHeight: 48, maxHeight: 640 };
-const EDGE = 14;
 
 /**
  * The floating panel: a small window that stays above the others and never takes the front from
@@ -30,9 +32,11 @@ export class Panel {
   private placed = false;
   private quitting = false;
   private keyboard = true;
+  private held: PanelAnchor;
 
   constructor(private readonly options: PanelOptions) {
     const mac = process.platform === "darwin";
+    this.held = options.position?.anchor === "bottom" ? "bottom" : "top";
     this.window = new BrowserWindow({
       ...INITIAL,
       show: false,
@@ -45,7 +49,7 @@ export class Panel {
       alwaysOnTop: true,
       acceptFirstMouse: true,
       hasShadow: true,
-      title: "Ravi Voz",
+      title: "Ravi Live",
       ...(mac
         ? {
             // An NSPanel that does not activate the app: the app in front stays in front.
@@ -76,8 +80,14 @@ export class Panel {
     this.window.on("moved", () => {
       if (this.moveTimer) clearTimeout(this.moveTimer);
       this.moveTimer = setTimeout(() => {
-        const [x, y] = this.window.getPosition();
-        if (x !== undefined && y !== undefined) this.options.onMoved({ x, y });
+        if (this.window.isDestroyed()) return;
+        const bounds = this.window.getBounds();
+        const anchor = anchorOf(bounds, screen.getDisplayMatching(bounds).workArea, this.held);
+        if (anchor !== this.held) {
+          this.held = anchor;
+          this.options.onAnchor(anchor);
+        }
+        this.options.onMoved(heldPoint(bounds, anchor));
       }, 400);
     });
     const contents = this.window.webContents;
@@ -93,6 +103,11 @@ export class Panel {
       loaded = true;
     });
     void this.window.loadURL(options.url);
+  }
+
+  /** The edge that stays put when the panel changes height. */
+  get anchor(): PanelAnchor {
+    return this.held;
   }
 
   get visible(): boolean {
@@ -139,20 +154,15 @@ export class Panel {
     else this.show(by);
   }
 
-  /** The panel sizes itself to what it shows; the window follows, anchored at its top edge. */
+  /** The panel sizes itself to what it shows; the window follows, holding the edge it is anchored at. */
   resize(size: { width: number; height: number }): void {
     if (this.window.isDestroyed()) return;
     const width = clamp(Math.round(size.width), LIMITS.minWidth, LIMITS.maxWidth);
     const height = clamp(Math.round(size.height), LIMITS.minHeight, LIMITS.maxHeight);
     const bounds = this.window.getBounds();
     if (bounds.width === width && bounds.height === height) return;
-    // Grows to the left when it sits against the right edge, so it does not leave the screen.
     const area = screen.getDisplayMatching(bounds).workArea;
-    let x = bounds.x;
-    if (x + width > area.x + area.width - 4) x = Math.max(area.x + 4, area.x + area.width - width - EDGE);
-    let y = bounds.y;
-    if (y + height > area.y + area.height - 4) y = Math.max(area.y + 4, area.y + area.height - height - EDGE);
-    this.window.setBounds({ x, y, width, height }, false);
+    this.window.setBounds(resizedBounds(bounds, { width, height }, area, this.held), false);
   }
 
   send(command: ShellCommand): void {
@@ -170,20 +180,19 @@ export class Panel {
     const { width, height } = this.window.getBounds();
     const saved = this.options.position;
     if (saved) {
-      const area = screen.getDisplayNearestPoint(saved).workArea;
-      const inside =
-        saved.x >= area.x - width + 60 &&
-        saved.x <= area.x + area.width - 60 &&
-        saved.y >= area.y &&
-        saved.y <= area.y + area.height - 40;
-      if (inside) {
-        this.window.setPosition(saved.x, saved.y, false);
+      const origin = restoredOrigin(saved, { width, height }, screen.getDisplayNearestPoint(saved).workArea);
+      if (origin) {
+        this.window.setPosition(origin.x, origin.y, false);
         return;
       }
     }
+    // Not where it was left: back to the default corner, which is held by its top edge.
+    if (this.held !== "top") {
+      this.held = "top";
+      this.options.onAnchor("top");
+    }
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     this.window.setPosition(area.x + area.width - width - EDGE, area.y + EDGE, false);
-    void height;
   }
 }
 

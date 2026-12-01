@@ -25,9 +25,15 @@ export interface AppSettings {
   theme: ThemeChoice;
   language: Language;
   launchAtLogin: boolean;
-  /** Where the panel was left, in screen points. Unset: the default corner. */
-  panelPosition?: { x: number; y: number };
+  /**
+   * Where the panel was left, in screen points: the corner on the edge it holds (its top edge, or
+   * its bottom edge when `anchor` says so). Unset: the default corner.
+   */
+  panelPosition?: { x: number; y: number; anchor?: PanelAnchor };
 }
+
+/** The edge of the panel that stays put when its height changes. Its controls sit along it. */
+export type PanelAnchor = "top" | "bottom";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   serverUrl: "http://127.0.0.1:4211",
@@ -67,6 +73,8 @@ export interface ShellState {
   platform: "darwin" | "linux" | "win32" | "web";
   /** The system's appearance right now. */
   dark: boolean;
+  /** Which edge the panel's window holds. The panel puts its fixed part there and grows away from it. */
+  panelAnchor: PanelAnchor;
 }
 
 export type CheckCode =
@@ -104,6 +112,8 @@ export interface CallBadge {
   muted: boolean;
   /** Approvals waiting for a tap. */
   approvals: number;
+  /** When the first of them expires, if it said. The menu bar counts down to it. */
+  approvalDue?: number;
   /** The session is working on something. */
   working: boolean;
 }

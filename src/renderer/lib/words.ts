@@ -3,9 +3,12 @@
  * (the compiler refuses a missing or extra key). Nothing here names a vendor, a model or an engine.
  */
 
+import { enSettings, ptSettings } from "./words-settings.js";
+
 export type Language = "pt-BR" | "en";
 
-const pt = {
+/** The panel and the call. The settings window keeps its own words in `words-settings.ts`. */
+const ptCall = {
   // Opening a call, one step at a time.
   "step.mic": "Pedindo o microfone",
   "step.offer": "Preparando o áudio",
@@ -155,9 +158,11 @@ const pt = {
   "summary.cost": "cerca de {cost}",
 } as const;
 
+const pt = { ...ptCall, ...ptSettings } as const;
+
 export type WordKey = keyof typeof pt;
 
-const en: Record<WordKey, string> = {
+const enCall: Record<keyof typeof ptCall, string> = {
   "step.mic": "Asking for the microphone",
   "step.offer": "Preparing audio",
   "step.server": "Calling Ravi",
@@ -297,6 +302,8 @@ const en: Record<WordKey, string> = {
   "summary.duration": "{time} on the call",
   "summary.cost": "about {cost}",
 };
+
+const en: Record<WordKey, string> = { ...enCall, ...enSettings };
 
 const CATALOGS: Record<Language, Record<WordKey, string>> = { "pt-BR": pt, en };
 

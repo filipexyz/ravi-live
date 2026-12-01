@@ -15,7 +15,6 @@ import {
   resolveDevice,
   watchAudioDevices,
 } from "./devices.js";
-import { getShell, hasNativeShell } from "./shell.js";
 import { createVoice, type SessionTarget, type Voice } from "./voice.js";
 
 export interface SessionList {
@@ -36,9 +35,10 @@ export interface RecentCall {
 }
 
 export interface AppOptions {
-  /** A scripted call and sample data: nothing leaves the window. */
+  /** The machine behind the windows: the Electron shell, or a stand-in on the web. */
+  shell: Shell;
+  /** A scripted call and sample data: nothing leaves the window. Only ever asked for, never a fallback. */
   demo?: boolean;
-  shell?: Shell;
   voice?: Voice;
   /** A call controller to use instead of the real one, built with the app's way of hearing cues. */
   controller?: (onCue: (cue: Cue) => void) => CallController;
@@ -50,9 +50,11 @@ const RECENT_KEY = "ravi-live.recent.v1";
 
 /**
  * A request that has just appeared, or a panel that has just come up by itself, does not take a
- * yes for this long: a click already on its way to something else must not approve anything.
+ * yes for this long: a click already on its way to something else must not approve anything, and
+ * a second is about what it takes to see that the panel changed. The panel says "read the
+ * request" for as long as this lasts.
  */
-export const APPROVE_GUARD_MS = 600;
+export const APPROVE_GUARD_MS = 1000;
 
 export const DEMO_SESSIONS: SessionTarget[] = [
   { name: "main", agentId: "main", activeCalls: 0 },
@@ -130,9 +132,9 @@ export class App {
   private appliedMic: string | undefined;
   private appliedOutput: string | undefined;
 
-  constructor(options: AppOptions = {}) {
-    this.demo = options.demo ?? !hasNativeShell();
-    this.shell = options.shell ?? getShell();
+  constructor(options: AppOptions) {
+    this.demo = options.demo ?? false;
+    this.shell = options.shell;
     this.clock = options.now ?? (() => Date.now());
     this.now = signal(this.clock());
     this.cues = options.cues ?? createCuePlayer();
@@ -416,12 +418,15 @@ export class App {
   }
 
   private report(view: CallView): void {
+    const waiting = isInCall(view) ? openApprovals(view) : [];
+    const due = waiting.map((item) => item.expiresAt).filter((at): at is number => at !== undefined);
     const badge: CallBadge = {
       phase: view.phase,
       session: view.session,
       startedAt: view.startedAt,
       muted: view.muted,
-      approvals: isInCall(view) ? openApprovals(view).length : 0,
+      approvals: waiting.length,
+      approvalDue: due.length ? Math.min(...due) : undefined,
       working: activeTurns(view).length > 0,
     };
     const text = JSON.stringify(badge);

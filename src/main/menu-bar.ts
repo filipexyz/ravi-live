@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, Tray } from "electron";
 import type { CallBadge, Language } from "../shared/shell.js";
+import { callOpen, trayTitle } from "./badge.js";
 
 type Glyph = "idle" | "call" | "muted" | "attention";
 
@@ -22,8 +23,8 @@ const WORDS = {
     unmute: "Reativar microfone",
     hangUp: "Encerrar chamada",
     settings: "Ajustes…",
-    quit: "Sair do Ravi Voz",
-    idle: "Ravi Voz",
+    quit: "Sair do Ravi Live",
+    idle: "Ravi Live",
     inCall: (session: string) => `Em chamada com ${session}`,
     connecting: (session: string) => `Conectando a ${session}…`,
     reconnecting: "Reconectando…",
@@ -38,8 +39,8 @@ const WORDS = {
     unmute: "Unmute microphone",
     hangUp: "End call",
     settings: "Settings…",
-    quit: "Quit Ravi Voz",
-    idle: "Ravi Voz",
+    quit: "Quit Ravi Live",
+    idle: "Ravi Live",
     inCall: (session: string) => `On a call with ${session}`,
     connecting: (session: string) => `Connecting to ${session}…`,
     reconnecting: "Reconnecting…",
@@ -52,7 +53,8 @@ const WORDS = {
 
 /**
  * The menu-bar item. A click shows or hides the panel; a right click opens the menu. During a call
- * it carries the call's clock, and its glyph says muted or "something is waiting for you".
+ * it carries the call's clock, or a word when the call needs the person: "aprovar 4:31", "mudo
+ * 3:10", "reconectando". Its glyph says the same without words.
  */
 export class MenuBar {
   private readonly tray: Tray;
@@ -60,6 +62,7 @@ export class MenuBar {
   private badge: CallBadge = { phase: "idle", session: "", muted: false, approvals: 0, working: false };
   private clock: ReturnType<typeof setInterval> | null = null;
   private glyph: Glyph = "idle";
+  private title = "";
 
   constructor(private readonly options: MenuBarOptions) {
     this.icons = {
@@ -77,7 +80,7 @@ export class MenuBar {
 
   update(badge: CallBadge): void {
     this.badge = badge;
-    const live = badge.phase === "live" || badge.phase === "reconnecting";
+    const live = callOpen(badge);
     if (live && !this.clock) this.clock = setInterval(() => this.renderTitle(), 1000);
     if (!live && this.clock) {
       clearInterval(this.clock);
@@ -104,15 +107,10 @@ export class MenuBar {
   }
 
   private renderTitle(): void {
-    const badge = this.badge;
-    const live = badge.phase === "live" || badge.phase === "reconnecting";
     if (process.platform !== "darwin") return;
-    if (!live || !badge.startedAt) {
-      this.tray.setTitle("");
-      return;
-    }
-    const seconds = Math.max(0, Math.floor((Date.now() - badge.startedAt) / 1000));
-    const text = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    const text = trayTitle(this.badge, Date.now(), this.options.language());
+    if (text === this.title) return;
+    this.title = text;
     this.tray.setTitle(text, { fontType: "monospacedDigit" });
   }
 

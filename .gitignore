@@ -7,3 +7,5 @@ out/
 playwright-report/
 release/
 test-results/
+dist-web/
+shots/
