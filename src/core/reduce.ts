@@ -115,15 +115,18 @@ export function reduce(view: CallView, action: CallAction): CallView {
 
 function reduceEvent(view: CallView, event: VoiceEventLike, at: number): CallView {
   const data = event.data ?? {};
-  if (event.type === "call.snapshot") return applySnapshot(view, data, at);
+  if (event.type === "call.snapshot") return applySnapshot(withSkew(view, event, at), data, at);
   // The kit's own events carry the last seq again; they are not part of the stream's order.
   if (event.type === "error" && isLocalErrorCode(str(data.code))) return applyError(view, data, at);
 
   // Replays after a reconnect repeat events already applied.
   if (event.seq > 0 && event.seq <= view.lastSeq) return view;
-  const when = typeof event.createdAt === "number" && event.createdAt > 0 ? event.createdAt : at;
   let next: CallView = event.seq > view.lastSeq ? { ...view, lastSeq: event.seq } : view;
   if (!next.streamUp) next = { ...next, streamUp: true };
+  next = withSkew(next, event, at);
+  // When it happened, on this Mac's clock.
+  const stamped = typeof event.createdAt === "number" && event.createdAt > 0;
+  const when = stamped ? (event.createdAt as number) + (next.clockSkew ?? 0) : at;
 
   switch (event.type) {
     case "call.state":
@@ -156,7 +159,8 @@ function reduceEvent(view: CallView, event: VoiceEventLike, at: number): CallVie
         fullText: str(data.fullText) || turn.fullText,
       }));
     case "turn.approval_requested":
-      return applyApprovalRequested(next, data, when, event.seq);
+      // Received when it got here: the time to read it starts on this screen, not on the server.
+      return applyApprovalRequested(next, data, at, event.seq);
     case "turn.approval_resolved":
       return mapApproval(next, str(data.approvalId), (item) => ({
         ...item,
@@ -172,6 +176,16 @@ function reduceEvent(view: CallView, event: VoiceEventLike, at: number): CallVie
     default:
       return next;
   }
+}
+
+/**
+ * The server stamps events with its own clock, which may be seconds away from this Mac's. The event
+ * that travelled fastest shows the difference best; a late one (a replay, a slow link) never widens it.
+ */
+function withSkew(view: CallView, event: VoiceEventLike, at: number): CallView {
+  if (typeof event.createdAt !== "number" || event.createdAt <= 0) return view;
+  const skew = Math.min(at - event.createdAt, view.clockSkew ?? Number.POSITIVE_INFINITY);
+  return skew === view.clockSkew ? view : { ...view, clockSkew: skew };
 }
 
 function applySnapshot(view: CallView, data: Record<string, unknown>, at: number): CallView {
@@ -266,10 +280,12 @@ function applyAgentTranscript(view: CallView, data: Record<string, unknown>, whe
   return pushCaption(view, { who: "ravi", text, at: when });
 }
 
-function applyApprovalRequested(view: CallView, data: Record<string, unknown>, when: number, seq?: number): CallView {
+function applyApprovalRequested(view: CallView, data: Record<string, unknown>, at: number, seq?: number): CallView {
   const id = str(data.approvalId);
   if (!id) return view;
   const clean = cleanApprovalText(str(data.text));
+  // The deadline is a moment on the server's clock: the countdown needs it on this one.
+  const expiresAt = typeof data.expiresAt === "number" ? data.expiresAt + (view.clockSkew ?? 0) : undefined;
   const incoming: ApprovalView = {
     id,
     version: Number(data.version ?? 1) || 1,
@@ -277,8 +293,8 @@ function applyApprovalRequested(view: CallView, data: Record<string, unknown>, w
     title: clean.title,
     text: clean.text,
     ...(str(data.type) ? { kind: str(data.type) } : {}),
-    ...(typeof data.expiresAt === "number" ? { expiresAt: data.expiresAt } : {}),
-    receivedAt: when,
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
+    receivedAt: at,
     ...(seq ? { requestedSeq: seq } : {}),
     status: "open",
   };

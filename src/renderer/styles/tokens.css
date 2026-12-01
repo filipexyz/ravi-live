@@ -16,13 +16,15 @@
   --pad: 18px;
 
   /* Type scale, in px. Nothing is set outside it. */
-  --t-label: 10px;
+  --t-label: 11px;
   --t-meta: 11.5px;
   --t-work: 12.5px;
   --t-answer: 13.5px;
   --t-settled: 14.5px;
+  --t-due: 15px;
   --t-ask: 16.5px;
   --t-live: 21px;
+  --t-live-long: 17.5px;
   --t-title: 25px;
 
   --mark: #ffd43a;
@@ -34,20 +36,23 @@
 
 :root,
 :root[data-theme="dark"] {
-  --glass: rgba(21, 22, 24, 0.8);
+  --glass: rgba(21, 22, 24, 0.84);
   --glass-solid: #17181b;
+  /* Over native vibrancy the system already blurs and tints: the panel adds less of its own. */
+  --glass-thin: rgba(21, 22, 24, 0.66);
   --back-room: rgba(0, 0, 0, 0.24);
   --ink: #f6f3ec;
-  --ink-2: rgba(246, 243, 236, 0.78);
-  --ink-3: rgba(246, 243, 236, 0.62);
+  --ink-2: rgba(246, 243, 236, 0.8);
+  --ink-3: rgba(246, 243, 236, 0.66);
   --ink-machine: #d2dee5;
   --on-ink: #16150f;
   --hair: rgba(246, 243, 236, 0.15);
   --hair-strong: rgba(246, 243, 236, 0.34);
   --button: rgba(246, 243, 236, 0.1);
   --button-hover: rgba(246, 243, 236, 0.18);
-  --stop: #ff8d7e;
-  --stop-fill: #de4b41;
+  --stop: #ff9486;
+  --stop-fill: #cf3d33;
+  --stop-wash: rgba(222, 75, 65, 0.18);
   --on-stop: #ffffff;
   --work: #8cc0ff;
   --field: rgba(0, 0, 0, 0.28);
@@ -64,22 +69,24 @@
 }
 
 :root[data-theme="light"] {
-  --glass: rgba(250, 249, 245, 0.84);
+  --glass: rgba(250, 249, 245, 0.88);
   --glass-solid: #f7f6f2;
+  --glass-thin: rgba(250, 249, 245, 0.76);
   --back-room: rgba(40, 52, 60, 0.07);
   --ink: #16150f;
-  --ink-2: rgba(22, 21, 15, 0.78);
-  --ink-3: rgba(22, 21, 15, 0.62);
+  --ink-2: rgba(22, 21, 15, 0.8);
+  --ink-3: rgba(22, 21, 15, 0.68);
   --ink-machine: #1f2e38;
   --on-ink: #fbf9f3;
   --hair: rgba(22, 21, 15, 0.13);
   --hair-strong: rgba(22, 21, 15, 0.34);
   --button: rgba(22, 21, 15, 0.075);
   --button-hover: rgba(22, 21, 15, 0.13);
-  --stop: #b3271e;
-  --stop-fill: #cb392f;
+  --stop: #a32018;
+  --stop-fill: #c5352b;
+  --stop-wash: rgba(179, 39, 30, 0.1);
   --on-stop: #ffffff;
-  --work: #1556b8;
+  --work: #0f4aa8;
   --field: rgba(255, 255, 255, 0.7);
   --sheen: rgba(255, 255, 255, 0.42);
   --window: #f4f2ee;

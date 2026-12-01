@@ -1,18 +1,144 @@
-import { clock } from "../../core/budget.js";
-import { describeTool } from "../../core/tools.js";
-import { activeTurns, isInCall, latestResult, openApprovals } from "../../core/view.js";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type CallView, latestResult, openApprovals } from "../../core/view.js";
 import type { App } from "../lib/app.js";
+import { wordsFor } from "../lib/words.js";
+import { Ended, Failed } from "./After.js";
+import { Approvals, URGENT_SECONDS, useApprovals } from "./Approvals.js";
+import { Controls } from "./Controls.js";
+import { CallHeader } from "./Header.js";
+import { DeviceMenu, FoldedStrip, Instruments, type MenuKind } from "./Instruments.js";
+import { Meter } from "./meter.js";
+import { LimitWarning, NoticeRow } from "./Notices.js";
+import { Picker } from "./Picker.js";
+import { Result } from "./Result.js";
+import { Starting } from "./Starting.js";
+import { Timeline } from "./timeline.js";
+import { type Env, readFolded, writeFolded } from "./use.js";
+import { VoiceLane } from "./VoiceLane.js";
+import { WorkBand } from "./WorkBand.js";
+import "./panel.css";
 
-/** Bench surface: every fact and every control, no design. Replaced by the real panel. */
-export function Panel({ app }: { app: App }) {
+export interface PanelProps {
+  app: App;
+  /** The clock, for timers that must be exact. The demo hands in one it can stop. */
+  now?: () => number;
+  /** A timeline that already holds some history (the demo's scenes). */
+  timeline?: Timeline;
+  /** A still frame: the strips are drawn once and nothing runs. */
+  still?: boolean;
+}
+
+type View = "idle" | "starting" | "call" | "ended" | "failed";
+
+function viewOf(call: CallView): View {
+  if (call.phase === "live" || call.phase === "reconnecting") return "call";
+  return call.phase;
+}
+
+/**
+ * The panel. Two blocks: a fixed one on the edge the window holds (header, instruments, controls)
+ * and a flow that grows away from it. Every part is a direct child of the root, in one order; the
+ * root's `data-anchor` alone decides which way they stack.
+ */
+export function Panel({ app, now = Date.now, timeline, still = false }: PanelProps) {
   const call = app.call.value;
-  const sessions = app.sessions.value;
+  const shell = app.shellState.value;
   const budget = app.budget.value;
-  const inCall = isInCall(call);
+  const sessions = app.sessions.value;
+  const language = shell?.settings.language ?? "pt-BR";
+  const meter = useMemo(() => new Meter(app, now, timeline ?? new Timeline(), still), [app]);
+  const env: Env = { app, words: wordsFor(language), language, now, meter };
+  const view = viewOf(call);
+
+  useEffect(() => app.call.subscribe(() => meter.note()), [meter]);
+  useEffect(() => {
+    if (view === "call") meter.start();
+    else meter.stop();
+  }, [view, meter]);
+  useEffect(() => () => meter.stop(), [meter]);
+  useEffect(() => meter.repaint(), [shell?.dark]);
+
+  // Folded is what the person chose last; each call starts from that choice.
+  const [folded, setFolded] = useState(readFolded);
+  const fold = (next: boolean) => {
+    setFolded(next);
+    writeFolded(next);
+  };
+  useLayoutEffect(() => {
+    if (view === "call") setFolded(readFolded());
+  }, [view]);
+
+  // Things that need the person open the panel by themselves. This does not change the choice.
   const result = latestResult(call);
+  const open = openApprovals(call);
+  const asking = useApprovals(call, now);
+  const tick = app.now.value;
+  // A request in its last half minute counts again: folded, it would run out unread.
+  const urgent = open.filter((item) => item.expiresAt !== undefined && item.expiresAt - tick <= URGENT_SECONDS * 1000);
+  const failed = call.turns.filter((turn) => turn.state === "failed");
+  const news = {
+    approvals: open.map((item) => item.id),
+    urgent: urgent.map((item) => item.id),
+    failed: failed.map((turn) => turn.id),
+    result: result?.id ?? "",
+    warning: budget.warning ?? "",
+    notice: call.notice ? `${call.notice.code}:${call.notice.at}` : "",
+  };
+  const seen = useRef<typeof news | null>(null);
+  const [menu, setMenu] = useState<MenuKind | null>(null);
+  useLayoutEffect(() => {
+    const before = seen.current;
+    seen.current = news;
+    // What was already there when the panel first looked is not news.
+    if (!before) return;
+    const fresh = (now: string[], then: string[]) => now.some((id) => !then.includes(id));
+    const asked = fresh(news.approvals, before.approvals);
+    const needs =
+      asked ||
+      fresh(news.urgent, before.urgent) ||
+      fresh(news.failed, before.failed) ||
+      (news.result !== "" && news.result !== before.result) ||
+      (news.warning !== "" && news.warning !== before.warning) ||
+      (news.notice !== "" && news.notice !== before.notice);
+    if (needs) setFolded(false);
+    // The request takes the room: a list of devices left open would be in its way.
+    if (asked) setMenu(null);
+  }, [JSON.stringify(news)]);
+
+  const toggleMenu = (kind: MenuKind) => {
+    if (menu !== kind) void app.refreshDevices();
+    setMenu(menu === kind ? null : kind);
+  };
+  const isFolded = view === "call" && folded;
+  useEffect(() => setMenu(null), [view, isFolded]);
+  useEffect(() => {
+    if (!menu) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest("[data-menu], [data-device]")) setMenu(null);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menu]);
+
+  // Dismissed by the person, for this call only: one result, one warning.
+  const [closedResult, setClosedResult] = useState("");
+  const [acked, setAcked] = useState("");
+  const callKey = `${call.callId ?? ""}:${call.startedAt ?? ""}`;
+  const warningKey = `${callKey}:${budget.warning ?? ""}`;
+  const resultKey = `${callKey}:${result?.id ?? ""}`;
+  // How many times this call has explained why the person's own words come late. Kept here: the
+  // voice lane is not on screen while the panel is folded.
+  const said = useRef({ call: "", times: 0, pending: false });
+  const requested = asking.length > 0;
+
   return (
     <div
       data-panel
+      class="panel"
+      data-view={view}
+      data-anchor={shell?.panelAnchor ?? "top"}
+      data-folded={String(isFolded)}
       data-phase={call.phase}
       data-step={call.step ?? ""}
       data-link={call.link}
@@ -23,85 +149,50 @@ export function Panel({ app }: { app: App }) {
       data-end-reason={call.endReason ?? ""}
       data-sessions={sessions.status}
       data-sessions-failure={sessions.failure?.code ?? ""}
-      style={{ font: "13px system-ui", padding: "10px", color: "#ddd", background: "#16181d", minHeight: "60px" }}
+      data-asking={String(view === "call" && requested)}
     >
-      <div>
-        <b data-field="session">{call.session || app.selected.value}</b> · {call.phase}
-        {call.step ? `:${call.step}` : ""} · <span data-field="clock">{clock(budget.elapsedSeconds)}</span> ·{" "}
-        <span data-field="mic">{app.micLabel.value}</span> → <span data-field="output">{app.outputLabel.value}</span>
+      {/* The glass, on a page: four thin layers of blur under the tint. Elsewhere it is not drawn. */}
+      <div class="glass" aria-hidden="true">
+        <span class="glass-pass" />
+        <span class="glass-pass" />
+        <span class="glass-pass" />
+        <span class="glass-pass glass-tint" />
       </div>
-      {!inCall && (
-        <div>
-          {sessions.items.map((item) => (
-            <button
-              key={item.name}
-              type="button"
-              data-session={item.name}
-              onClick={() => void app.startCall(item.name)}
-            >
-              {item.name}
-            </button>
-          ))}
-          {(call.phase === "ended" || call.phase === "failed") && (
-            <button type="button" data-action="dismiss" onClick={() => app.dismiss()}>
-              ok
-            </button>
+      {view === "idle" && <Picker env={env} menu={menu} onMenu={toggleMenu} onCloseMenu={() => setMenu(null)} />}
+      {view === "starting" && <Starting env={env} call={call} />}
+      {view === "failed" && <Failed env={env} call={call} />}
+      {view === "ended" && <Ended env={env} call={call} />}
+      {view === "call" && (
+        <>
+          <CallHeader env={env} call={call} budget={budget} folded={folded} onFold={fold} />
+          {folded ? (
+            <FoldedStrip env={env} call={call} />
+          ) : (
+            <>
+              <Instruments env={env} call={call} menu={menu} onMenu={toggleMenu} />
+              <Controls env={env} call={call} />
+              {menu && <DeviceMenu env={env} kind={menu} onClose={() => setMenu(null)} />}
+              {call.notice && <NoticeRow env={env} notice={call.notice} />}
+              {budget.warning && acked !== warningKey && (
+                <LimitWarning env={env} budget={budget} reduced={requested} onAck={() => setAcked(warningKey)} />
+              )}
+              <VoiceLane env={env} call={call} said={said} />
+              {/* While a request waits, everything else gives it room: it must show whole, buttons and all. */}
+              <WorkBand env={env} call={call} reduced={requested} />
+              <Approvals env={env} entries={asking} session={call.session} />
+              {result && closedResult !== resultKey && !(requested && menu) && (
+                <Result
+                  env={env}
+                  turn={result}
+                  session={call.session}
+                  reduced={requested}
+                  onClose={() => setClosedResult(resultKey)}
+                />
+              )}
+            </>
           )}
-        </div>
+        </>
       )}
-      {inCall && (
-        <div>
-          <button type="button" data-action="mute" onClick={() => app.toggleMute()}>
-            mudo
-          </button>
-          <button type="button" data-action="hush" onClick={() => app.toggleHush()}>
-            calar
-          </button>
-          <button type="button" data-action="cancel" onClick={() => void app.cancelWork()}>
-            cancelar
-          </button>
-          <button type="button" data-action="hangup" onClick={() => void app.hangUp()}>
-            encerrar
-          </button>
-        </div>
-      )}
-      <ol data-lane="voice">
-        {call.captions.slice(-4).map((line) => (
-          <li key={line.id} data-who={line.who}>
-            {line.who}: {line.text}
-          </li>
-        ))}
-      </ol>
-      <ol data-lane="work">
-        {activeTurns(call).map((turn) => (
-          <li key={turn.id} data-turn={turn.id} data-state={turn.state}>
-            {turn.state}: {turn.request} [
-            {turn.tools.map((step) => `${describeTool(step.name).activity}${step.endedAt ? "✓" : "…"}`).join(" ")}]
-          </li>
-        ))}
-      </ol>
-      {openApprovals(call).map((item) => (
-        <div key={item.id} data-approval={item.id} data-status={item.status}>
-          <pre style={{ whiteSpace: "pre-wrap" }}>{item.text}</pre>
-          <button
-            type="button"
-            data-action="approve"
-            disabled={app.now.value < app.approveReadyAt(item.id)}
-            onClick={() => void app.approve(item.id)}
-          >
-            aprovar
-          </button>
-          <button type="button" data-action="deny" onClick={() => void app.deny(item.id)}>
-            negar
-          </button>
-        </div>
-      ))}
-      {result && (
-        <pre data-result={result.id} style={{ whiteSpace: "pre-wrap" }}>
-          {result.fullText ?? result.spokenText}
-        </pre>
-      )}
-      {call.notice && <div data-notice={call.notice.code}>{call.notice.code}</div>}
     </div>
   );
 }

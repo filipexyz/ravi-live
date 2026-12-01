@@ -23,6 +23,13 @@ async function pairedPanel(): Promise<Page> {
   return panel;
 }
 
+/** Who said each line of the voice lane, in order. */
+function whoSpoke(panel: Page): Promise<Array<string | null>> {
+  return panel
+    .locator('[data-lane="voice"] li')
+    .evaluateAll((lines) => lines.map((line) => line.getAttribute("data-who")));
+}
+
 async function liveCall(session = "main"): Promise<Page> {
   const panel = await pairedPanel();
   await panel.locator(`[data-session="${session}"]`).click();
@@ -50,7 +57,12 @@ test("pairs through the pairing window and keeps the key out of the windows and 
 
   const panel = await rig.panel();
   await expect(root(panel)).toHaveAttribute("data-sessions", "ready");
-  await expect(panel.locator("[data-session]")).toHaveText(["main", "luis-dm", "casa", "convit-omie"]);
+  await expect(panel.locator('[data-session] [data-field="name"]')).toHaveText([
+    "main",
+    "luis-dm",
+    "casa",
+    "convit-omie",
+  ]);
 
   // The server saw the real key; the windows only ever hold a placeholder.
   const listed = rig.gateway.requestsTo("/api/v1/voice/targets/list").at(-1);
@@ -114,12 +126,13 @@ test("opens a live call over real WebRTC, shows both lanes, and hangs up", async
   gateway.emit("agent.transcript", { text: "Deixa eu olhar tua agenda.", source: "live" });
   gateway.emit("work.state", { turnId: "t1", state: "running" });
   gateway.emit("work.tool", { turnId: "t1", phase: "started", name: "mcp__calendar__list_events" });
-  await expect(panel.locator('[data-lane="voice"] li')).toHaveText([
-    "you: Ravi, o que eu tenho na quinta?",
-    "ravi: Deixa eu olhar tua agenda.",
+  await expect(panel.locator('[data-lane="voice"] li [data-field="text"]')).toHaveText([
+    "Ravi, o que eu tenho na quinta?",
+    "Deixa eu olhar tua agenda.",
   ]);
+  expect(await whoSpoke(panel)).toEqual(["you", "ravi"]);
   await expect(panel.locator('[data-turn="t1"]')).toHaveAttribute("data-state", "running");
-  await expect(panel.locator('[data-turn="t1"]')).toContainText("calendar…");
+  await expect(panel.locator('[data-turn="t1"]')).toContainText("Consultando a agenda");
 
   // Cancel reaches the server with the turn's id.
   await panel.locator('[data-action="cancel"]').click();
@@ -136,7 +149,7 @@ test("opens a live call over real WebRTC, shows both lanes, and hangs up", async
   await expect.poll(() => rig.peer.connectionStates(), { timeout: 20_000 }).not.toEqual(["connected"]);
 });
 
-test("approves with a tap, sending what the card showed", async () => {
+test("approves with a hold, sending what the card showed", async () => {
   const panel = await liveCall();
   const gateway = rig.gateway;
   gateway.emit("work.state", { turnId: "t2", state: "running" });
@@ -152,7 +165,9 @@ test("approves with a tap, sending what the card showed", async () => {
   await expect(card.locator("pre")).toHaveText(
     "Enviar mensagem no WhatsApp para Marina Duarte: 'Confirmado, quinta às 15h na sala 2. Levo o contrato revisado.'",
   );
-  await card.locator('[data-action="approve"]').click();
+  // Approving is a hold, and only once the request had time to be read.
+  await expect(card.locator('[data-action="approve"]')).toBeEnabled();
+  await card.locator('[data-action="approve"]').click({ delay: 900 });
   await expect
     .poll(() => gateway.requestsTo("/api/v1/voice/calls/approve").at(-1)?.body)
     .toEqual({
@@ -171,6 +186,115 @@ test("approves with a tap, sending what the card showed", async () => {
     .poll(() => gateway.requestsTo("/api/v1/voice/calls/deny").at(-1)?.body)
     .toMatchObject({ approval: "ap_2" });
   await expect(panel.locator('[data-approval="ap_2"]')).toHaveCount(0);
+});
+
+test("a short click or a key does not approve; a hold does, and so does the confirm button", async () => {
+  const panel = await liveCall();
+  const gateway = rig.gateway;
+  const approvals = () => gateway.requestsTo("/api/v1/voice/calls/approve");
+  gateway.emit("work.state", { turnId: "t3", state: "running" });
+  gateway.emit("turn.approval_requested", {
+    approvalId: "ap_3",
+    version: 1,
+    digest: "d3",
+    text: "Apagar a pasta build",
+  });
+  const card = panel.locator('[data-approval="ap_3"]');
+  const approve = card.locator('[data-action="approve"]');
+  await expect(approve).toBeEnabled();
+
+  // A short click is not a yes: it offers a second, separate button instead.
+  await approve.click();
+  await expect(card.locator('[data-action="approve-confirm"]')).toBeVisible();
+  // Letting go before the hold is over is not one either.
+  await approve.click({ delay: 300 });
+  // Nor is a key, on either button.
+  await approve.focus();
+  await panel.keyboard.press("Enter");
+  await panel.keyboard.press("Space");
+  await card.locator('[data-action="approve-confirm"]').focus();
+  await panel.keyboard.press("Enter");
+  await panel.keyboard.press("Space");
+  await panel.waitForTimeout(800);
+  expect(approvals()).toHaveLength(0);
+  await expect(card).toHaveAttribute("data-status", "open");
+
+  // Holding the button is.
+  await approve.click({ delay: 900 });
+  await expect.poll(() => approvals().at(-1)?.body).toMatchObject({ approval: "ap_3", version: "1", digest: "d3" });
+  await expect(card).toHaveCount(0);
+
+  // For whoever cannot hold: a short click, then the confirm button.
+  gateway.emit("turn.approval_requested", { approvalId: "ap_4", version: 1, digest: "d4", text: "Publicar o site" });
+  const next = panel.locator('[data-approval="ap_4"]');
+  await expect(next.locator('[data-action="approve"]')).toBeEnabled();
+  await next.locator('[data-action="approve"]').click();
+  expect(approvals()).toHaveLength(1);
+  await next.locator('[data-action="approve-confirm"]').click();
+  await expect.poll(() => approvals().at(-1)?.body).toMatchObject({ approval: "ap_4" });
+  await expect(next).toHaveCount(0);
+});
+
+test("a request that changes under a hold is not approved until it was read again", async () => {
+  const panel = await liveCall();
+  const gateway = rig.gateway;
+  const approvals = () => gateway.requestsTo("/api/v1/voice/calls/approve");
+  const request = (version: number, who: string) =>
+    gateway.emit("turn.approval_requested", {
+      approvalId: "ap_5",
+      version,
+      digest: `d5-${version}`,
+      text: `Enviar mensagem no WhatsApp para ${who}: 'Confirmado.'`,
+    });
+  gateway.emit("work.state", { turnId: "t5", state: "running" });
+  request(1, "Marina Duarte");
+  const card = panel.locator('[data-approval="ap_5"]');
+  const approve = card.locator('[data-action="approve"]');
+  await expect(approve).toBeEnabled();
+
+  // The hold begins on one text; the server replaces it before the hold is over.
+  const box = (await approve.boundingBox())!;
+  await panel.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await panel.mouse.down();
+  await panel.waitForTimeout(300);
+  request(2, "Marcos Duarte");
+  await expect(card.locator("pre")).toContainText("Marcos Duarte");
+  await panel.waitForTimeout(1200);
+  await panel.mouse.up();
+  await panel.waitForTimeout(300);
+  expect(approvals()).toHaveLength(0);
+  await expect(card).toHaveAttribute("data-status", "open");
+
+  // Read again, the new text can be approved, and it is the new text that is sent.
+  await expect(approve).toBeEnabled();
+  await approve.click({ delay: 900 });
+  await expect.poll(() => approvals().at(-1)?.body).toMatchObject({ approval: "ap_5", version: "2", digest: "d5-2" });
+  expect(approvals()).toHaveLength(1);
+});
+
+test("two quick clicks on Cancel cancel one piece of work, not the next one too", async () => {
+  const panel = await liveCall();
+  const gateway = rig.gateway;
+  const cancelled = () => gateway.requestsTo("/api/v1/voice/calls/cancel-turn").map((request) => request.body.turn);
+  gateway.emit("work.state", { turnId: "t1", state: "running" });
+  gateway.emit("work.state", { turnId: "t2", state: "queued" });
+  const cancel = panel.locator('[data-action="cancel"]');
+  await expect(panel.locator('[data-turn="t1"]')).toHaveAttribute("data-state", "running");
+  await expect(cancel).toBeEnabled();
+
+  const box = (await cancel.boundingBox())!;
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await panel.mouse.click(...at);
+  // The next piece of work slides under the same button; the second click was not meant for it.
+  await expect(panel.locator('[data-turn="t2"]')).toBeVisible();
+  await panel.mouse.click(...at);
+  await panel.waitForTimeout(900);
+  expect(cancelled()).toEqual(["t1"]);
+  expect(await cancel.boundingBox()).toEqual(box);
+
+  // Meant, it still works.
+  await cancel.click();
+  await expect.poll(cancelled).toEqual(["t1", "t2"]);
 });
 
 test("muting stops what is sent, and the call stays open", async () => {
@@ -222,12 +346,13 @@ test("puts the voice back on the same call when the connection drops", async () 
 test("resumes the event stream after a drop without repeating what was shown", async () => {
   const panel = await liveCall();
   rig.gateway.emit("user.transcript", { text: "primeira" });
-  await expect(panel.locator('[data-lane="voice"] li')).toHaveText(["you: primeira"]);
+  await expect(panel.locator('[data-lane="voice"] li [data-field="text"]')).toHaveText(["primeira"]);
   rig.gateway.dropStreams();
   rig.gateway.emit("user.transcript", { text: "segunda" });
-  await expect(panel.locator('[data-lane="voice"] li')).toHaveText(["you: primeira", "you: segunda"], {
+  await expect(panel.locator('[data-lane="voice"] li [data-field="text"]')).toHaveText(["primeira", "segunda"], {
     timeout: 15_000,
   });
+  expect(await whoSpoke(panel)).toEqual(["you", "you"]);
   const streams = rig.gateway.requests.filter((request) => request.path.startsWith("/api/v1/_stream/voice/"));
   expect(streams.length).toBeGreaterThan(1);
   await expect(root(panel)).toHaveAttribute("data-phase", "live");

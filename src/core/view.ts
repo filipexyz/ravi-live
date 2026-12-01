@@ -131,6 +131,11 @@ export interface CallView {
   failure?: Notice;
   lastSeq: number;
   nextCaptionId: number;
+  /**
+   * This Mac's clock minus the server's, as close as the events have shown it. Every moment the
+   * view keeps is on this Mac's clock, so "how long ago" never compares two machines.
+   */
+  clockSkew?: number;
 }
 
 export const MAX_CAPTIONS = 60;

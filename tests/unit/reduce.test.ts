@@ -412,6 +412,83 @@ describe("the stream", () => {
   });
 });
 
+describe("two clocks", () => {
+  /** An event the server stamped `skew` away from this Mac's clock, that took `late` ms to get here. */
+  const stamped = (type: string, data: Record<string, unknown>, at: number, skew: number, late = 0): CallAction => {
+    seq += 1;
+    return { type: "event", event: { callId: "call_1", seq, type, data, createdAt: at - late - skew }, at };
+  };
+
+  for (const skew of [10_000, -10_000]) {
+    it(`puts what happened on this clock when the server's is ${skew > 0 ? "behind" : "ahead"}`, () => {
+      const view = run(
+        [
+          stamped("user.transcript", { text: "o que eu tenho na quinta?" }, T0 + 1000, skew),
+          stamped("work.state", { turnId: "t1", state: "running" }, T0 + 2000, skew),
+          stamped("work.tool", { turnId: "t1", phase: "started", name: "Read" }, T0 + 3000, skew),
+          stamped("work.state", { turnId: "t1", state: "done" }, T0 + 9000, skew),
+        ],
+        liveCall(),
+      );
+      expect(view.clockSkew).toBe(skew);
+      expect(view.captions[0]?.at).toBe(T0 + 1000);
+      expect(view.turns[0]).toMatchObject({ startedAt: T0 + 2000, endedAt: T0 + 9000 });
+      expect(view.turns[0]?.tools[0]).toMatchObject({ startedAt: T0 + 3000, endedAt: T0 + 9000 });
+    });
+
+    it(`counts a request's deadline and reading time on this clock, server ${skew > 0 ? "behind" : "ahead"}`, () => {
+      const view = run(
+        [
+          stamped("user.transcript", { text: "manda" }, T0 + 1000, skew),
+          stamped(
+            "turn.approval_requested",
+            { approvalId: "ap_1", version: 1, digest: "sha256:abc", text: "Enviar", expiresAt: T0 + 302_000 - skew },
+            T0 + 2000,
+            skew,
+            400,
+          ),
+        ],
+        liveCall(),
+      );
+      const [approval] = openApprovals(view);
+      // Five minutes from when the server asked, which was 400 ms before it got here.
+      expect(approval?.expiresAt).toBe(T0 + 302_000);
+      // The time to read it starts when it reached this screen.
+      expect(approval?.receivedAt).toBe(T0 + 2000);
+    });
+  }
+
+  it("never lets a late event widen the difference, nor place itself in the future", () => {
+    const view = run(
+      [
+        stamped("user.transcript", { text: "um" }, T0 + 1000, 6000),
+        // Held up for three seconds on the way.
+        stamped("agent.transcript", { text: "dois" }, T0 + 5000, 6000, 3000),
+      ],
+      liveCall(),
+    );
+    expect(view.clockSkew).toBe(6000);
+    expect(view.captions.map((caption) => caption.at)).toEqual([T0 + 1000, T0 + 2000]);
+  });
+
+  it("learns the difference from a snapshot too, before it reads the deadlines in it", () => {
+    const view = reduce(liveCall(), {
+      type: "event",
+      at: T0 + 500,
+      event: {
+        seq: 0,
+        type: "call.snapshot",
+        createdAt: T0 + 500 - 8000,
+        data: {
+          call: { usage: {} },
+          openApprovals: [{ approvalId: "ap_9", version: 1, digest: "sha256:x", text: "Enviar", expiresAt: T0 }],
+        },
+      },
+    });
+    expect(openApprovals(view)[0]?.expiresAt).toBe(T0 + 8000);
+  });
+});
+
 describe("the end", () => {
   it("ends with the server's reason and final usage, and leaves the work visible", () => {
     const view = run(

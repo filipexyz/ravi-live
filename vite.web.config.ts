@@ -20,6 +20,11 @@ export default defineConfig({
   root: resolve("src/demo"),
   base: "./",
   plugins: [preact(), viteSingleFile({ removeViteModuleLoader: true })],
+  // Each working copy keeps its own cache: two dev servers sharing one would undo each other's work.
+  cacheDir: resolve(".vite/web"),
+  // The voice kit loads its optional media library by a name it computes; bundled ahead of time,
+  // that name becomes a plain import of a package this app does not have.
+  optimizeDeps: { exclude: ["@ravi-os/voice"] },
   build: {
     outDir: resolve("dist-web"),
     emptyOutDir: false,
