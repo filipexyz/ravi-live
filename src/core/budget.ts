@@ -26,13 +26,15 @@ export interface Budget {
 export function budgetOf(view: CallView, now: number): Budget {
   const limits = view.limits ?? DEFAULT_LIMITS;
   const limitSeconds = Math.max(0, limits.maxCallMinutes * 60);
-  const end = view.endedAt ?? now;
-  const elapsedSeconds = view.startedAt ? Math.max(0, Math.floor((end - view.startedAt) / 1000)) : 0;
+  // A call that failed to open has a start and no end: its clock does not run.
+  const running = view.phase === "starting" || view.phase === "live" || view.phase === "reconnecting";
+  const end = view.endedAt ?? (running ? now : view.startedAt);
+  const elapsedSeconds = view.startedAt && end ? Math.max(0, Math.floor((end - view.startedAt) / 1000)) : 0;
   const remainingSeconds = Math.max(0, limitSeconds - elapsedSeconds);
   const costUsd = view.usage.costUsd;
   const costLimitUsd = limits.maxCallCostUsd;
   let warning: Budget["warning"] = null;
-  if (view.startedAt && view.endedAt === undefined) {
+  if (view.startedAt && (view.phase === "live" || view.phase === "reconnecting")) {
     if (limitSeconds > 0 && remainingSeconds <= TIME_WARNING_SECONDS) warning = "time";
     else if (costLimitUsd > 0 && costUsd >= costLimitUsd * COST_WARNING_RATIO) warning = "cost";
   }

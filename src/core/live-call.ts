@@ -13,7 +13,7 @@ import { gatheredOffer, peerConnected } from "./ice.js";
 import { type LevelReader, meterStream, silentLevel } from "./levels.js";
 import { type CallAction, reduce, type VoiceEventLike } from "./reduce.js";
 import { createStore, type Store } from "./store.js";
-import { type CallPhase, type CallView, currentTurn, emptyCall, isInCall, type Limits } from "./view.js";
+import { type CallPhase, type CallView, currentTurn, emptyCall, isInCall, type Limits, openApprovals } from "./view.js";
 
 // ---------------------------------------------------------------------------
 // What this file needs from the kit (the kit's own types satisfy these)
@@ -92,6 +92,8 @@ export interface LiveCallOptions {
   /** How long a `disconnected` link may recover by itself before the app re-offers. */
   unstableGraceMs?: number;
   reconnectDelaysMs?: number[];
+  /** Waits between tries to open a call while the server still holds the one just ended. */
+  leftoverRetryDelaysMs?: number[];
 }
 
 export interface StartRequest {
@@ -115,6 +117,10 @@ const HUSH_MIN_MS = 400;
 const HUSH_QUIET_MS = 700;
 const HUSH_MAX_MS = 30_000;
 const APPROVAL_PENDING_MS = 12_000;
+/** The server closes the live voice before it lets go of an ended call: up to about five seconds. */
+const LEFTOVER_RETRY_DELAYS_MS = [400, 800, 1500, 3000];
+/** A spoken "no" older than this is not acted on when it arrives late. */
+const SPOKEN_DENY_MAX_AGE_MS = 60_000;
 
 class StageFailure extends Error {
   constructor(readonly failure: Failure) {
@@ -148,6 +154,10 @@ export class LiveCall {
   private reconnecting = false;
   private streamDrops = 0;
   private warned = false;
+  /** Counts microphone switches, so a slow one that was overtaken is dropped. */
+  private micSwitch = 0;
+  /** An end did not reach the server: a call may be open there with nobody on it. */
+  private strays = false;
 
   constructor(options: LiveCallOptions) {
     this.options = options;
@@ -200,6 +210,8 @@ export class LiveCall {
       const mic = await this.openMicrophone(request.micDeviceId);
       if (stale()) return stopTracks(mic);
       this.mic = mic;
+      // Mute can be pressed while the microphone is still opening.
+      applyMute(mic, this.view.muted);
       this.context = this.media.createAudioContext();
       void this.context.resume?.().catch(() => undefined);
       this.youMeter = this.meterMicrophone(mic);
@@ -261,6 +273,8 @@ export class LiveCall {
         this.media.getUserMedia({ audio: microphoneConstraints(id) }),
         this.options.micTimeoutMs ?? 20_000,
         "TimeoutError",
+        // Answered after everyone stopped waiting: do not leave the microphone open.
+        stopTracks,
       );
     try {
       return await attempt(deviceId);
@@ -292,7 +306,18 @@ export class LiveCall {
       // A call this device left open (a crash, a closed lid) blocks the next one. It is ours to end.
       if (contractCode(error) !== "VOICE_CALL_ACTIVE") throw error;
       if (!(await this.endLeftoverCalls(request.session))) throw error;
-      return await this.voice.start(request.session, options);
+      // The server only lets go once the live voice has closed, which takes a moment.
+      let last: unknown = error;
+      for (const delay of this.options.leftoverRetryDelaysMs ?? LEFTOVER_RETRY_DELAYS_MS) {
+        await sleep(delay);
+        try {
+          return await this.voice.start(request.session, options);
+        } catch (again) {
+          if (contractCode(again) !== "VOICE_CALL_ACTIVE") throw again;
+          last = again;
+        }
+      }
+      throw last;
     }
   }
 
@@ -302,8 +327,6 @@ export class LiveCall {
       const mine = listed.calls.filter((call) => call.sessionName === session && call.state !== "ended");
       if (!mine.length) return false;
       await Promise.all(mine.map((call) => this.voice.client.voice.calls.end(call.id).catch(() => undefined)));
-      // Ending is asynchronous on the server.
-      await sleep(500);
       return true;
     } catch (error) {
       this.log("could not end leftover calls", String(error));
@@ -379,9 +402,12 @@ export class LiveCall {
       if (peer !== this.peer || generation !== this.generation) return;
       const state = peer.connectionState;
       if (state === "connected") {
+        if (this.reconnecting) return;
         this.clearUnstable();
         this.dispatch({ type: "link", link: "connected" });
       } else if (state === "disconnected") {
+        // The old link may flap while its replacement connects: that is already being handled.
+        if (this.reconnecting) return;
         this.dispatch({ type: "link", link: "unstable" });
         this.clearUnstable();
         this.unstableTimer = setTimeout(() => void this.reconnect(generation), this.options.unstableGraceMs ?? 3500);
@@ -398,8 +424,7 @@ export class LiveCall {
   private async reconnect(generation: number): Promise<void> {
     if (this.reconnecting || generation !== this.generation) return;
     const call = this.call;
-    const mic = this.mic;
-    if (!call || !mic || this.view.phase !== "live") return;
+    if (!call || !this.mic || this.view.phase !== "live") return;
     this.reconnecting = true;
     this.clearUnstable();
     this.dispatch({ type: "reconnecting" });
@@ -409,6 +434,9 @@ export class LiveCall {
       for (const delay of delays) {
         if (delay) await sleep(delay);
         if (generation !== this.generation || this.phase() !== "reconnecting") return;
+        // Read now, not once: the microphone can be switched or unplugged while this runs.
+        const mic: MediaStream | null = this.mic;
+        if (!mic) break;
         const peer = this.buildPeer(mic);
         try {
           const offer = await gatheredOffer(peer, this.options.iceTimeoutMs ?? 2500);
@@ -423,8 +451,11 @@ export class LiveCall {
           const old = this.peer;
           this.peer = peer;
           old?.close();
+          this.clearUnstable();
           this.watchPeer(peer, generation);
           this.dispatch({ type: "live" });
+          // The microphone changed while the new link was connecting: send the one in use now.
+          if (this.mic && this.mic !== mic) void this.sendMicrophone(peer, this.mic);
           return;
         } catch (error) {
           peer.close();
@@ -434,9 +465,24 @@ export class LiveCall {
           if (isAuthFailure(error)) return this.endLocally(authReason(error), generation);
         }
       }
-      this.endLocally("connection_lost", generation);
+      // Giving up here does not end anything on the server, where the call is still open and
+      // still counted: say so.
+      this.endLocally("connection_lost", generation, true);
     } finally {
       this.reconnecting = false;
+    }
+  }
+
+  private async sendMicrophone(peer: RTCPeerConnection, mic: MediaStream): Promise<void> {
+    const track = mic.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = !this.view.muted;
+    try {
+      for (const sender of peer.getSenders()) {
+        if (!sender.track || sender.track.kind === "audio") await sender.replaceTrack(track);
+      }
+    } catch (error) {
+      this.log("could not send the current microphone", String(error));
     }
   }
 
@@ -476,13 +522,23 @@ export class LiveCall {
   async setMicrophone(deviceId: string | undefined): Promise<void> {
     if (!isInCall(this.view) || !this.peer) return;
     const generation = this.generation;
+    const order = ++this.micSwitch;
+    // A later switch, or the end of the call, makes this one pointless.
+    const overtaken = () => generation !== this.generation || order !== this.micSwitch;
     const fresh = await this.media.getUserMedia({ audio: microphoneConstraints(deviceId) });
-    if (generation !== this.generation) return stopTracks(fresh);
     const track = fresh.getAudioTracks()[0];
-    if (!track) return stopTracks(fresh);
-    for (const sender of this.peer.getSenders()) {
-      if (!sender.track || sender.track.kind === "audio") await sender.replaceTrack(track);
+    if (overtaken() || !track || !this.peer) return stopTracks(fresh);
+    // Muted before it is sent, never after.
+    track.enabled = !this.view.muted;
+    try {
+      for (const sender of this.peer.getSenders()) {
+        if (!sender.track || sender.track.kind === "audio") await sender.replaceTrack(track);
+      }
+    } catch (error) {
+      stopTracks(fresh);
+      throw error;
     }
+    if (overtaken()) return stopTracks(fresh);
     const old = this.mic;
     this.mic = fresh;
     if (old) stopTracks(old);
@@ -524,6 +580,8 @@ export class LiveCall {
     const before = this.view;
     this.dispatch({ type: "event", event, at: this.now() });
     const data = event.data ?? {};
+    // Any real event means the stream is back. A snapshot opens every attempt, also failing ones.
+    if (event.type !== "error" && event.type !== "call.snapshot") this.streamDrops = 0;
     switch (event.type) {
       case "call.ended":
         this.generation++;
@@ -531,7 +589,14 @@ export class LiveCall {
         this.cue("ended");
         return;
       case "turn.approval_requested":
-        if (this.view.approvals.length > before.approvals.length) this.cue("approval");
+      case "call.snapshot": {
+        // Also from a snapshot: a request made while the stream was down arrives that way first.
+        const known = new Set(before.approvals.map((item) => item.id));
+        if (openApprovals(this.view).some((item) => !known.has(item.id))) this.cue("approval");
+        return;
+      }
+      case "agent.state":
+        if (data.hint === "spoken_deny") this.onSpokenDeny(event);
         return;
       case "turn.completed":
         this.cue("result");
@@ -541,11 +606,26 @@ export class LiveCall {
           this.streamDrops += 1;
           // The kit retries for ever, also on a key that stopped working. Find out which it is.
           if (this.streamDrops === 2 || this.streamDrops % 6 === 0) void this.probe(generation);
+        } else if (data.code !== "LISTENER_FAILED") {
+          // The server's own wording stays out of the screen; it is still worth a line in the log.
+          this.log("the server reported a problem", data);
         }
         return;
-      default:
-        if (event.type !== "call.snapshot") this.streamDrops = 0;
     }
+  }
+
+  /**
+   * The person said "no" while a request was open. The server leaves the refusal to the app. Voice
+   * may refuse and never approve, and it only refuses a request made before the "no" was said.
+   */
+  private onSpokenDeny(event: VoiceEventLike): void {
+    const open = this.view.approvals.filter((item) => item.status === "open");
+    const only = open.length === 1 ? open[0] : undefined;
+    if (!only || !isInCall(this.view)) return;
+    if (only.requestedSeq === undefined || event.seq <= only.requestedSeq) return;
+    const saidAt = typeof event.createdAt === "number" && event.createdAt > 0 ? event.createdAt : this.now();
+    if (this.now() - saidAt > SPOKEN_DENY_MAX_AGE_MS) return;
+    void this.deny(only.id);
   }
 
   /** The stream stopped retrying. If nobody ended the call, ask the server what happened. */
@@ -562,7 +642,7 @@ export class LiveCall {
       const shown = await this.voice.client.voice.calls.show(call.id);
       if (generation !== this.generation) return;
       if (shown.call.state === "ended") this.endLocally(shown.call.endedReason || "ended", generation);
-      else if (streamClosed) this.endLocally("stream_closed", generation);
+      else if (streamClosed) this.endLocally("stream_closed", generation, true);
     } catch (error) {
       if (generation !== this.generation) return;
       if (isAuthFailure(error)) this.endLocally(authReason(error), generation);
@@ -577,7 +657,7 @@ export class LiveCall {
 
   setMuted(muted: boolean): void {
     if (!isInCall(this.view)) return;
-    for (const track of this.mic?.getAudioTracks() ?? []) track.enabled = !muted;
+    if (this.mic) applyMute(this.mic, muted);
     this.dispatch({ type: "muted", muted });
   }
 
@@ -680,9 +760,39 @@ export class LiveCall {
     }
     if (call) {
       // The kit closes its stream before ending, so no `call.ended` will arrive for this one.
-      await call.end().catch((error) => this.log("ending the call failed", String(error)));
+      await this.endOnServer(call);
     }
     if (generation === this.generation) this.call = null;
+  }
+
+  /**
+   * Ends calls this device opened and nobody is on any more: the app crashed or quit mid-call, or
+   * an end never reached the server. An open call is counted by the minute, so this runs when the
+   * app starts and again after any end that failed.
+   */
+  async endStrayCalls(force = false): Promise<void> {
+    if ((!force && !this.strays) || isInCall(this.view)) return;
+    try {
+      const listed = await this.voice.client.voice.calls.list({ active: true });
+      // A call opened while the list was on its way is in it, and it is not a stray.
+      if (isInCall(this.view)) return;
+      const open = listed.calls.filter((call) => call.state !== "ended" && call.state !== "ending");
+      await Promise.all(open.map((call) => this.voice.client.voice.calls.end(call.id)));
+      this.strays = false;
+    } catch (error) {
+      if (!isAuthFailure(error)) this.strays = true;
+      this.log("could not end stray calls", String(error));
+    }
+  }
+
+  private async endOnServer(call: VoiceCallLike): Promise<void> {
+    try {
+      await call.end();
+    } catch (error) {
+      if (isCallGone(error) || isAuthFailure(error)) return;
+      this.strays = true;
+      this.log("ending the call failed", String(error));
+    }
   }
 
   /** Back to idle after an ended or failed call. */
@@ -712,14 +822,21 @@ export class LiveCall {
   // Internals
   // -------------------------------------------------------------------------
 
-  private endLocally(reason: string, generation: number): void {
+  /**
+   * The app stops being on the call. `endOnServer` is for when the server does not know: it still
+   * holds the call open, and only an explicit end stops the count.
+   */
+  private endLocally(reason: string, generation: number, endOnServer = false): void {
     if (generation !== this.generation) return;
     this.generation++;
     const call = this.call;
+    this.call = null;
     this.releaseMedia();
     this.dispatch({ type: "ended-locally", reason, at: this.now() });
     this.cue("ended");
-    call?.close();
+    if (!call) return;
+    if (endOnServer) void this.endOnServer(call);
+    else call.close();
   }
 
   private releaseMedia(): void {
@@ -811,6 +928,10 @@ function stopTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop();
 }
 
+function applyMute(stream: MediaStream, muted: boolean): void {
+  for (const track of stream.getAudioTracks()) track.enabled = !muted;
+}
+
 function authReason(error: unknown): string {
   return serverFailure(error).code === "KEY_EXPIRED" ? "key_expired" : "key_invalid";
 }
@@ -842,12 +963,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, name: string): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms: number, name: string, late?: (value: T) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       const error = new Error("timed out");
       error.name = name;
       reject(error);
+      // Whatever arrives from now on has nobody waiting for it.
+      if (late) promise.then(late, () => undefined);
     }, ms);
     promise.then(
       (value) => {

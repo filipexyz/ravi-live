@@ -50,6 +50,7 @@ export type CallAction =
 
 const TURN_STATES: readonly TurnState[] = ["queued", "running", "done", "failed", "cancelled"];
 const TERMINAL: ReadonlySet<TurnState> = new Set(["done", "failed", "cancelled"]);
+const REQUEST_LOOKBACK_MS = 20_000;
 
 export function reduce(view: CallView, action: CallAction): CallView {
   switch (action.type) {
@@ -135,7 +136,11 @@ function reduceEvent(view: CallView, event: VoiceEventLike, at: number): CallVie
     case "work.state":
       return applyWorkState(next, data, when);
     case "turn.accepted":
-      return upsertTurn(next, str(data.turnId), when, (turn) => ({ ...turn, request: str(data.text) || turn.request }));
+      return upsertTurn(next, str(data.turnId), when, (turn) => ({
+        ...turn,
+        accepted: true,
+        request: str(data.text) || turn.request,
+      }));
     case "work.tool":
       return applyTool(next, data, when);
     case "user.transcript":
@@ -149,7 +154,7 @@ function reduceEvent(view: CallView, event: VoiceEventLike, at: number): CallVie
         fullText: str(data.fullText) || turn.fullText,
       }));
     case "turn.approval_requested":
-      return applyApprovalRequested(next, data, when);
+      return applyApprovalRequested(next, data, when, event.seq);
     case "turn.approval_resolved":
       return mapApproval(next, str(data.approvalId), (item) => ({
         ...item,
@@ -188,7 +193,10 @@ function applyWorkState(view: CallView, data: Record<string, unknown>, when: num
     // A late "running" never reopens a finished turn.
     if (TERMINAL.has(turn.state) && !TERMINAL.has(state)) return turn;
     const next: TurnView = { ...turn, state };
-    if (state === "running" && next.startedAt === undefined) next.startedAt = when;
+    if (state === "running") {
+      next.accepted = true;
+      if (next.startedAt === undefined) next.startedAt = when;
+    }
     if (TERMINAL.has(state)) {
       next.endedAt = next.endedAt ?? when;
       next.tools = next.tools.map((step) => (step.endedAt === undefined ? { ...step, endedAt: when } : step));
@@ -215,13 +223,30 @@ function applyTool(view: CallView, data: Record<string, unknown>, when: number):
   });
 }
 
+/**
+ * A caption, never a turn: the server sends the transcript before it decides what to do with it,
+ * and a spoken "cancela" carries a turn id that no turn will ever have. `work.state` makes turns.
+ */
 function applyUserTranscript(view: CallView, data: Record<string, unknown>, when: number): CallView {
   const text = str(data.text).trim();
   if (!text) return view;
   const turnId = str(data.turnId) || undefined;
-  let next = pushCaption(view, { who: "you", text, at: when, ...(turnId ? { turnId } : {}) });
-  if (turnId) next = upsertTurn(next, turnId, when, (turn) => (turn.request ? turn : { ...turn, request: text }));
-  return next;
+  return pushCaption(view, { who: "you", text, at: when, ...(turnId ? { turnId } : {}) });
+}
+
+/**
+ * What the person asked for, for a turn the session has not accepted yet (`turn.accepted` brings
+ * the exact text later): the caption tagged with the turn, else what they said just before it.
+ */
+function requestFor(view: CallView, turnId: string, when: number): string {
+  const tagged = view.captions.find((caption) => caption.turnId === turnId);
+  if (tagged) return tagged.text;
+  for (let i = view.captions.length - 1; i >= 0; i--) {
+    const caption = view.captions[i]!;
+    if (when - caption.at > REQUEST_LOOKBACK_MS) break;
+    if (caption.who === "you" && !caption.turnId) return caption.text;
+  }
+  return "";
 }
 
 /**
@@ -239,7 +264,7 @@ function applyAgentTranscript(view: CallView, data: Record<string, unknown>, whe
   return pushCaption(view, { who: "ravi", text, at: when });
 }
 
-function applyApprovalRequested(view: CallView, data: Record<string, unknown>, when: number): CallView {
+function applyApprovalRequested(view: CallView, data: Record<string, unknown>, when: number, seq?: number): CallView {
   const id = str(data.approvalId);
   if (!id) return view;
   const clean = cleanApprovalText(str(data.text));
@@ -252,6 +277,7 @@ function applyApprovalRequested(view: CallView, data: Record<string, unknown>, w
     ...(str(data.type) ? { kind: str(data.type) } : {}),
     ...(typeof data.expiresAt === "number" ? { expiresAt: data.expiresAt } : {}),
     receivedAt: when,
+    ...(seq ? { requestedSeq: seq } : {}),
     status: "open",
   };
   const existing = view.approvals.find((item) => item.id === id);
@@ -264,7 +290,9 @@ function applyApprovalRequested(view: CallView, data: Record<string, unknown>, w
     digest: incoming.digest,
     title: incoming.title || item.title,
     text: incoming.text || item.text,
+    kind: item.kind ?? incoming.kind,
     expiresAt: incoming.expiresAt ?? item.expiresAt,
+    requestedSeq: item.requestedSeq ?? incoming.requestedSeq,
   }));
 }
 
@@ -278,11 +306,12 @@ function applyError(view: CallView, data: Record<string, unknown>, when: number)
     case "VOICE_TURN_TIMEOUT":
     case "VOICE_TURN_FAILED":
       return upsertTurn(view, str(data.turnId), when, (turn) => ({ ...turn, errorCode: code }));
-    default: {
-      if (!code) return view;
-      const detail = str(data.limit) || str(data.providerCode) || str(data.message) || undefined;
-      return { ...view, notice: { code, detail, at: when } };
-    }
+    case "VOICE_LIMIT_REACHED":
+      return { ...view, notice: { code, detail: str(data.limit) || undefined, at: when } };
+    default:
+      // Anything else is the server's or the live voice's own wording (`VOICE_LIVE_ERROR` carries
+      // the provider's message). It has no words here and must not replace a notice that has.
+      return view;
   }
 }
 
@@ -312,6 +341,11 @@ function endCall(view: CallView, reason: string, at: number): CallView {
     approvals: view.approvals.map((item) =>
       item.status === "sending" ? { ...item, status: "open", sending: undefined } : item,
     ),
+    // The server drops what was still waiting in the call's queue, and says nothing about it.
+    // Work the session already took keeps going.
+    turns: view.turns.map((turn) =>
+      turn.state === "queued" && !turn.accepted ? { ...turn, state: "cancelled", endedAt: at } : turn,
+    ),
   };
 }
 
@@ -319,7 +353,7 @@ function upsertTurn(view: CallView, id: string, when: number, change: (turn: Tur
   if (!id) return view;
   const index = view.turns.findIndex((turn) => turn.id === id);
   if (index < 0) {
-    const created = change({ id, request: "", state: "queued", queuedAt: when, tools: [] });
+    const created = change({ id, request: requestFor(view, id, when), state: "queued", queuedAt: when, tools: [] });
     return { ...view, turns: [...view.turns, created] };
   }
   const current = view.turns[index]!;

@@ -29,6 +29,7 @@ function rig(options: Partial<LiveCallOptions> = {}): Rig {
     micTimeoutMs: 60,
     unstableGraceMs: 30,
     reconnectDelaysMs: [0, 5, 5],
+    leftoverRetryDelaysMs: [1, 1, 1],
     ...options,
   });
   const phases: string[] = [];
@@ -561,3 +562,208 @@ describe("ending", () => {
 function setLoudness(media: FakeMedia, who: "you" | "ravi", amplitude: number): void {
   media.context.loudness.set(who === "you" ? MIC_LABEL : VOICE_LABEL, amplitude);
 }
+
+function gate<T = void>(value?: T): { wait: Promise<T>; open: () => void } {
+  let open: () => void = () => undefined;
+  const wait = new Promise<T>((resolve) => {
+    open = () => resolve(value as T);
+  });
+  return { wait, open };
+}
+
+const connects = (voice: FakeVoice) => voice.call.log.filter((entry) => entry.startsWith("connect:"));
+
+describe("what the server must not be left holding", () => {
+  it("ends the call on the server when it gives up putting the voice back", async () => {
+    const { call, media, voice } = await live();
+    voice.call.connectResults.push(named("TypeError", "x"), named("TypeError", "x"), named("TypeError", "x"));
+    media.peer.setState("failed");
+    await until(() => call.view.phase === "ended");
+    expect(call.view.endReason).toBe("connection_lost");
+    await until(() => voice.call.log.includes("end"));
+  });
+
+  it("does not end again a call the server already said is over", async () => {
+    const { call, media, voice } = await live();
+    voice.call.connectResults.push(contractError("VOICE_CALL_ENDED"));
+    media.peer.setState("failed");
+    await until(() => call.view.phase === "ended");
+    await tick(5);
+    expect(voice.call.log).toContain("close");
+    expect(voice.call.log).not.toContain("end");
+  });
+
+  it("ends the call when the stream closes for good while the server still has it", async () => {
+    const { call, voice } = await live();
+    voice.shown.push({ state: "active" });
+    voice.call.streamEnds();
+    await until(() => call.view.phase === "ended");
+    expect(call.view.endReason).toBe("stream_closed");
+    await until(() => voice.call.log.includes("end"));
+  });
+
+  it("remembers an end that did not arrive, and ends the stray call later", async () => {
+    const { call, voice } = await live();
+    voice.call.endError = named("TypeError", "fetch failed");
+    await call.hangUp();
+    expect(call.view.phase).toBe("ended");
+    voice.listed = [{ id: "call_1", sessionName: "main", state: "active" }];
+    await call.endStrayCalls();
+    expect(voice.ended).toEqual(["call_1"]);
+    // Done: it does not go looking again by itself.
+    voice.listed = [{ id: "call_9", sessionName: "casa", state: "active" }];
+    await call.endStrayCalls();
+    expect(voice.ended).toEqual(["call_1"]);
+  });
+
+  it("ends calls an earlier run left open, and never a call in progress", async () => {
+    const idle = rig();
+    idle.voice.listed = [
+      { id: "call_old", sessionName: "casa", state: "active" },
+      { id: "call_closing", sessionName: "main", state: "ending" },
+    ];
+    await idle.call.endStrayCalls(true);
+    expect(idle.voice.ended).toEqual(["call_old"]);
+
+    const busy = await live();
+    busy.voice.listed = [{ id: "call_1", sessionName: "main", state: "active" }];
+    await busy.call.endStrayCalls(true);
+    expect(busy.voice.ended).toEqual([]);
+  });
+
+  it("keeps asking while the server lets go of the call it just ended", async () => {
+    const { call, voice } = rig();
+    voice.listed = [{ id: "call_left", sessionName: "main", state: "active" }];
+    voice.startResults.push(
+      contractError("VOICE_CALL_ACTIVE"),
+      contractError("VOICE_CALL_ACTIVE"),
+      contractError("VOICE_CALL_ACTIVE"),
+    );
+    await call.start({ session: "main" });
+    expect(call.view.phase).toBe("live");
+    expect(voice.ended).toEqual(["call_left"]);
+    expect(voice.starts).toHaveLength(4);
+  });
+
+  it("closes a microphone that opens after everyone stopped waiting", async () => {
+    const { call, media } = rig({ micTimeoutMs: 15 });
+    const slow = gate();
+    media.micWaits.push(slow.wait);
+    await call.start({ session: "main" });
+    expect(call.view.failure?.code).toBe("MIC_TIMEOUT");
+    slow.open();
+    await until(() => media.streams.length === 1);
+    await tick(2);
+    expect(media.mic.tracks[0]?.readyState).toBe("ended");
+  });
+});
+
+describe("mute, whenever it is pressed", () => {
+  it("stays muted when mute was pressed while the microphone was still opening", async () => {
+    const { call, media } = rig();
+    const slow = gate();
+    media.micWaits.push(slow.wait);
+    const started = call.start({ session: "main" });
+    await until(() => call.view.phase === "starting");
+    call.setMuted(true);
+    slow.open();
+    await started;
+    expect(call.view.phase).toBe("live");
+    expect(call.view.muted).toBe(true);
+    expect(media.mic.tracks[0]?.enabled).toBe(false);
+  });
+
+  it("keeps the last microphone chosen when two switches overlap", async () => {
+    const { call, media } = await live();
+    const slow = gate();
+    media.micWaits.push(slow.wait, null);
+    const first = call.setMicrophone("airpods");
+    const second = call.setMicrophone("builtin");
+    await second;
+    slow.open();
+    await first;
+    const sent = media.peer.getSenders()[0]?.track;
+    expect(sent?.device).toBe("builtin");
+    expect(sent?.readyState).toBe("live");
+    const dropped = media.streams.find((stream) => stream.tracks[0]?.device === "airpods");
+    expect(dropped?.tracks[0]?.readyState).toBe("ended");
+  });
+
+  it("sends the microphone in use now when it changed while the voice was being put back", async () => {
+    const { call, media, voice } = await live();
+    const held = gate({ sdpAnswer: "answer-again" });
+    voice.call.connectResults.push(held.wait);
+    media.peer.setState("failed");
+    await until(() => call.view.phase === "reconnecting" && media.peers.length === 2);
+    await call.setMicrophone("airpods");
+    held.open();
+    await until(() => call.view.phase === "live");
+    await until(() => media.peer.getSenders()[0]?.track?.device === "airpods");
+    expect(media.peer.getSenders()[0]?.track?.readyState).toBe("live");
+  });
+
+  it("does not offer twice when the old link flaps while the new one connects", async () => {
+    const { call, media, voice } = await live({ unstableGraceMs: 15 });
+    const held = gate({ sdpAnswer: "answer-again" });
+    voice.call.connectResults.push(held.wait);
+    const old = media.peer;
+    old.setState("failed");
+    await until(() => call.view.phase === "reconnecting" && media.peers.length === 2);
+    old.setState("disconnected");
+    held.open();
+    await until(() => call.view.phase === "live");
+    await tick(50);
+    expect(connects(voice)).toHaveLength(1);
+    expect(media.peers).toHaveLength(2);
+    expect(call.view.phase).toBe("live");
+  });
+});
+
+describe("requests the person did not see arrive", () => {
+  it("announces a request it first learns of from a snapshot, once", async () => {
+    const { voice, cues } = await live();
+    voice.call.emitLocalError("STREAM_DROPPED");
+    voice.call.emit("call.snapshot", {
+      call: { usage: {} },
+      openApprovals: [{ approvalId: "ap_1", version: 1, digest: "d", text: "x" }],
+    });
+    expect(cues.filter((cue) => cue === "approval")).toHaveLength(1);
+    voice.call.emit("turn.approval_requested", { approvalId: "ap_1", version: 1, digest: "d", text: "x" });
+    expect(cues.filter((cue) => cue === "approval")).toHaveLength(1);
+  });
+
+  it("refuses by voice the one request that was open when the person said no", async () => {
+    const { call, voice } = await live();
+    voice.call.emit("agent.state", { state: "listening", hint: "spoken_deny" });
+    voice.call.emit("turn.approval_requested", { approvalId: "ap_1", version: 1, digest: "d", text: "x" });
+    await tick(2);
+    expect(voice.call.log.filter((entry) => entry.startsWith("deny:"))).toEqual([]);
+    voice.call.emit("agent.state", { state: "listening", hint: "spoken_deny" });
+    await until(() => voice.call.log.includes("deny:ap_1"));
+    expect(voice.approvals).toEqual([]);
+    expect(openApprovals(call.view)[0]?.status).toBe("sending");
+  });
+
+  it("does not refuse by voice a request it cannot place before the no, or one of two", async () => {
+    const restored = await live();
+    restored.voice.call.emit("call.snapshot", {
+      call: { usage: {} },
+      openApprovals: [{ approvalId: "ap_1", version: 1, digest: "d", text: "x" }],
+    });
+    restored.voice.call.emit("agent.state", { state: "listening", hint: "spoken_deny" });
+
+    const two = await live();
+    two.voice.call.emit("turn.approval_requested", { approvalId: "ap_1", version: 1, digest: "d", text: "x" });
+    two.voice.call.emit("turn.approval_requested", { approvalId: "ap_2", version: 1, digest: "e", text: "y" });
+    two.voice.call.emit("agent.state", { state: "listening", hint: "spoken_deny" });
+
+    const stale = await live();
+    stale.voice.call.emit("turn.approval_requested", { approvalId: "ap_1", version: 1, digest: "d", text: "x" });
+    stale.voice.call.emit("agent.state", { state: "listening", hint: "spoken_deny" }, stale.clock.now - 120_000);
+
+    await tick(5);
+    for (const built of [restored, two, stale]) {
+      expect(built.voice.call.log.filter((entry) => entry.startsWith("deny:"))).toEqual([]);
+    }
+  });
+});

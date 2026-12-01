@@ -12,6 +12,8 @@ export interface CallController {
   levels(): Levels;
   start(request: StartRequest): Promise<void>;
   hangUp(): Promise<void>;
+  /** Ends calls this device left open on the server with nobody on them. */
+  endStrayCalls(force?: boolean): Promise<void>;
   setMuted(muted: boolean): void;
   hush(): void;
   unhush(): void;

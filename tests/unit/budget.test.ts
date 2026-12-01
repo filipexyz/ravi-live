@@ -50,6 +50,13 @@ describe("budgetOf", () => {
     expect(budget.warning).toBe("time");
   });
 
+  it("does not run a clock, or warn, for a call that failed after the server opened it", () => {
+    const view = { ...emptyCall("main"), phase: "failed" as const, startedAt: T0 };
+    const budget = budgetOf(view, T0 + 29 * 60 * 1000);
+    expect(budget.elapsedSeconds).toBe(0);
+    expect(budget.warning).toBeNull();
+  });
+
   it("freezes when the call has ended and stops warning", () => {
     const view = { ...emptyCall("main"), phase: "ended" as const, startedAt: T0, endedAt: T0 + 29 * 60 * 1000 };
     const budget = budgetOf(view, T0 + 99 * 60 * 1000);

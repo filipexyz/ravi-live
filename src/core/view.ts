@@ -38,6 +38,11 @@ export interface TurnView {
   request: string;
   state: TurnState;
   queuedAt: number;
+  /**
+   * The session took the request. Until then the turn only waits in the call's own queue, and the
+   * server drops it if the call ends first.
+   */
+  accepted?: boolean;
   startedAt?: number;
   endedAt?: number;
   tools: ToolStep[];
@@ -63,6 +68,8 @@ export interface ApprovalView {
   kind?: string;
   expiresAt?: number;
   receivedAt: number;
+  /** Place of the request in the stream, when known: a spoken "no" only refuses what came before it. */
+  requestedSeq?: number;
   status: ApprovalStatus;
   /** Which choice is being sent while `status` is `sending`. */
   sending?: "approve" | "deny";

@@ -28,6 +28,8 @@ export class FakeTrack extends EventTarget {
   enabled = true;
   readyState: "live" | "ended" = "live";
   copies: FakeTrack[] = [];
+  /** The device id it was asked for, when one was. */
+  device = "";
   constructor(readonly label = "MacBook Pro Microphone") {
     super();
   }
@@ -180,6 +182,8 @@ export class FakeMedia {
   micRequests: MediaStreamConstraints[] = [];
   /** Per request: an error to throw, or nothing to hand over a microphone. */
   micResults: Array<Error | null> = [];
+  /** Per request: something to wait for before the microphone answers, or nothing. */
+  micWaits: Array<Promise<void> | null> = [];
   nextPeer: Partial<Pick<FakePeer, "afterAnswer">> = {};
 
   deps(): MediaDeps {
@@ -187,8 +191,12 @@ export class FakeMedia {
       getUserMedia: async (constraints: MediaStreamConstraints) => {
         this.micRequests.push(constraints);
         const result = this.micResults.shift() ?? null;
+        await (this.micWaits.shift() ?? null);
         if (result) throw result;
-        const stream = new FakeStream([new FakeTrack()]);
+        const track = new FakeTrack();
+        const wanted = (constraints.audio as { deviceId?: { exact?: string } } | undefined)?.deviceId?.exact;
+        track.device = wanted ?? "";
+        const stream = new FakeStream([track]);
         this.streams.push(stream);
         return stream;
       },
@@ -231,7 +239,8 @@ export class FakeCall implements VoiceCallLike {
   readonly id: string;
   readonly info: StartedCallInfo;
   log: string[] = [];
-  connectResults: Array<Error | { sdpAnswer: string | null }> = [];
+  connectResults: Array<Error | { sdpAnswer: string | null } | Promise<{ sdpAnswer: string | null }>> = [];
+  endError: Error | null = null;
   cancelError: Error | null = null;
   denyError: Error | null = null;
   private listeners = new Set<(event: VoiceEventLike) => void>();
@@ -288,11 +297,13 @@ export class FakeCall implements VoiceCallLike {
     this.log.push(`connect:${offer ?? ""}`);
     const result = this.connectResults.shift() ?? { sdpAnswer: "answer-again" };
     if (result instanceof Error) throw result;
-    return result;
+    return await result;
   }
   async end(): Promise<unknown> {
     this.log.push("end");
+    // Like the kit: the stream is closed first, whatever the server then answers.
     this.finish();
+    if (this.endError) throw this.endError;
     return {};
   }
 }

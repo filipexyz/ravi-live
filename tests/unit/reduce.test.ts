@@ -115,7 +115,8 @@ describe("the two lanes", () => {
     expect(turn.id).toBe("t1");
     expect(turn.state).toBe("running");
     expect(turn.request).toBe("O que eu tenho na quinta?");
-    expect(turn.queuedAt).toBe(T0 + 1000);
+    expect(turn.accepted).toBe(true);
+    expect(turn.queuedAt).toBe(T0 + 1010);
     expect(turn.startedAt).toBe(T0 + 2000);
     expect(turn.tools.map((step) => [step.name, step.endedAt !== undefined])).toEqual([
       ["mcp__calendar__list_events", true],
@@ -161,6 +162,42 @@ describe("the two lanes", () => {
     expect(view.captions.map((line) => line.text)).toEqual([
       "Quinta tu tens três compromissos, e a Marina já está confirmada.",
     ]);
+  });
+
+  it("makes no work out of something that was only said", () => {
+    // A spoken "cancela": the server sends the transcript with a turn id and never creates that turn.
+    const view = run(
+      [
+        ev("work.state", { turnId: "t1", state: "running" }, T0 + 1000),
+        ev("user.transcript", { text: "cancela", turnId: "t2" }, T0 + 4000),
+        ev("work.state", { turnId: "t1", state: "cancelled", actor: "dev_1" }, T0 + 4010),
+      ],
+      liveCall(),
+    );
+    expect(view.turns.map((turn) => [turn.id, turn.state])).toEqual([["t1", "cancelled"]]);
+    expect(view.captions.map((line) => line.text)).toEqual(["cancela"]);
+    expect(activeTurns(view)).toEqual([]);
+  });
+
+  it("names waiting work by what was asked, before the session accepts it", () => {
+    const view = run(
+      [
+        // Live speech arrives untagged; the tagged form only comes when it was not on screen yet.
+        ev("user.transcript", { text: "E confirma com a Marina às três.", source: "live" }, T0 + 1000),
+        ev("work.state", { turnId: "t1", state: "queued" }, T0 + 1300),
+        ev("user.transcript", { text: "Depois me lembra do Rafa.", turnId: "t2" }, T0 + 9000),
+        ev("work.state", { turnId: "t2", state: "queued" }, T0 + 9010),
+        ev("user.transcript", { text: "alô?", source: "live" }, T0 + 90_000),
+        ev("work.state", { turnId: "t3", state: "queued" }, T0 + 150_000),
+      ],
+      liveCall(),
+    );
+    expect(view.turns.map((turn) => turn.request)).toEqual([
+      "E confirma com a Marina às três.",
+      "Depois me lembra do Rafa.",
+      "",
+    ]);
+    expect(view.turns.every((turn) => !turn.accepted)).toBe(true);
   });
 
   it("orders active work: running first, then queued", () => {
@@ -301,6 +338,26 @@ describe("approvals", () => {
     expect(openApprovals(again)).toHaveLength(1);
     expect(openApprovals(again)[0]).toMatchObject({ version: 2, digest: "sha256:def", text: "Rodar bun test" });
   });
+
+  it("learns what a snapshot does not say when the request itself is replayed", () => {
+    const snapshot: CallAction = {
+      type: "event",
+      at: T0 + 50,
+      event: {
+        seq: 0,
+        type: "call.snapshot",
+        data: { openApprovals: [{ approvalId: "ap_1", version: 1, digest: "d", text: "Rodar bun test" }] },
+      },
+    };
+    const restored = run([snapshot], liveCall());
+    expect(openApprovals(restored)[0]?.requestedSeq).toBeUndefined();
+    const replayed = run(
+      [ev("turn.approval_requested", { approvalId: "ap_1", version: 1, digest: "d", text: "x", type: "tool" })],
+      restored,
+    );
+    expect(openApprovals(replayed)).toHaveLength(1);
+    expect(openApprovals(replayed)[0]).toMatchObject({ kind: "tool", requestedSeq: replayed.lastSeq });
+  });
 });
 
 describe("the stream", () => {
@@ -335,6 +392,24 @@ describe("the stream", () => {
     );
     expect(view.notice).toMatchObject({ code: "VOICE_LIMIT_REACHED", detail: "call_minutes" });
   });
+
+  it("never lets the live voice's own words into what the screen shows", () => {
+    const warned = reduce(liveCall(), { type: "notice", code: "AUDIO_BLOCKED", at: T0 });
+    const view = run(
+      [
+        ev("error", {
+          code: "VOICE_LIVE_ERROR",
+          message: "GPT-Live error: rate_limit_exceeded",
+          providerCode: "rate_limit_exceeded",
+          providerType: "invalid_request_error",
+        }),
+        ev("error", { code: "VOICE_GUEST_FORBIDDEN", message: "Guest speech ignored." }),
+      ],
+      warned,
+    );
+    expect(view.notice?.code).toBe("AUDIO_BLOCKED");
+    expect(JSON.stringify(view)).not.toMatch(/GPT|rate_limit|Guest/);
+  });
 });
 
 describe("the end", () => {
@@ -353,6 +428,27 @@ describe("the end", () => {
     expect(view.streamUp).toBe(false);
     // Hanging up is not the end of the work: the turn is still shown as running.
     expect(currentTurn(view)?.state).toBe("running");
+  });
+
+  it("keeps what the session took and drops what was only waiting when the call ends", () => {
+    const view = run(
+      [
+        ev("work.state", { turnId: "t1", state: "queued" }, T0 + 1000),
+        ev("turn.accepted", { turnId: "t1", text: "primeiro" }, T0 + 1010),
+        ev("work.state", { turnId: "t2", state: "queued" }, T0 + 2000),
+        ev("work.state", { turnId: "t3", state: "queued" }, T0 + 3000),
+        ev("work.state", { turnId: "t1", state: "running" }, T0 + 3500),
+        { type: "ended-locally", reason: "ended", at: T0 + 5000 },
+      ],
+      liveCall(),
+    );
+    expect(view.turns.map((turn) => [turn.id, turn.state])).toEqual([
+      ["t1", "running"],
+      ["t2", "cancelled"],
+      ["t3", "cancelled"],
+    ]);
+    expect(view.turns[1]?.endedAt).toBe(T0 + 5000);
+    expect(activeTurns(view).map((turn) => turn.id)).toEqual(["t1"]);
   });
 
   it("ends locally once and ignores a second ending", () => {
