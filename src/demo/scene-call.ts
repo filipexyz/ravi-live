@@ -1,6 +1,6 @@
 import type { CallController } from "../core/controller.js";
 import { roomTone, speech } from "../core/demo.js";
-import type { Levels } from "../core/live-call.js";
+import type { Levels, StartRequest } from "../core/live-call.js";
 import { type CallAction, reduce } from "../core/reduce.js";
 import { createStore, type Store } from "../core/store.js";
 import { type CallView, currentTurn, emptyCall, isInCall } from "../core/view.js";
@@ -18,7 +18,11 @@ export class SceneCall implements CallController {
   private raviSpans: Array<[number, number]> = [];
   private timers = new Set<ReturnType<typeof setTimeout>>();
 
-  constructor(private readonly now: () => number) {}
+  constructor(
+    private readonly now: () => number,
+    /** A still scene has no call to open. A page that has one hears who was asked for. */
+    private readonly onStart?: (request: StartRequest) => void,
+  ) {}
 
   get view(): CallView {
     return this.store.get();
@@ -66,7 +70,9 @@ export class SceneCall implements CallController {
   // The same controls a real call has
   // -------------------------------------------------------------------------
 
-  async start(): Promise<void> {}
+  async start(request: StartRequest): Promise<void> {
+    this.onStart?.(request);
+  }
 
   async hangUp(): Promise<void> {
     const view = this.view;

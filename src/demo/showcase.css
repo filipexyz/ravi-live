@@ -1,0 +1,908 @@
+/*
+ * The page that shows the app. A document that scrolls: a title strip, the stage with its scenes
+ * beside it, three short notes. Its colours are the app's own tokens; what only the page draws
+ * (the Mac around the app) is named --sc-*, once for each theme.
+ *
+ * Every class starts with sc-: the app's own sheets are on this page too, and theirs are short.
+ *
+ * The wallpaper is three wide glows on a slope of near-greys, each fading to nothing with no edge:
+ * the panel is the loud thing on the stage. Yellow, red and blue each mean one thing in the app,
+ * so the wallpaper keeps to sage, sand and slate.
+ */
+:root,
+:root[data-theme="dark"] {
+  --sc-wall:
+    radial-gradient(64% 80% at 88% 60%, rgba(30, 74, 78, 0.92) 0%, rgba(30, 74, 78, 0) 70%),
+    radial-gradient(56% 68% at 28% 16%, rgba(52, 52, 44, 0.9) 0%, rgba(52, 52, 44, 0) 68%),
+    radial-gradient(72% 86% at 2% 112%, rgba(46, 42, 56, 1) 0%, rgba(46, 42, 56, 0) 66%),
+    linear-gradient(165deg, #14282d 0%, #17211f 50%, #1d1c19 100%);
+  --sc-bar: rgba(16, 17, 19, 0.5);
+  --sc-bar-ink: #f6f3ec;
+  --sc-bar-hover: rgba(246, 243, 236, 0.16);
+  --sc-win: #1f2023;
+  --sc-win-top: #2a2b2f;
+  --sc-win-edge: rgba(0, 0, 0, 0.6);
+  --sc-win-ink: rgba(236, 234, 228, 0.6);
+  --sc-win-ink-2: rgba(236, 234, 228, 0.54);
+  --sc-term: #101113;
+  --sc-term-ok: #8fb382;
+  --sc-light: rgba(236, 234, 228, 0.22);
+  --sc-edge: rgba(246, 243, 236, 0.16);
+}
+:root[data-theme="light"] {
+  --sc-wall:
+    radial-gradient(64% 80% at 88% 60%, rgba(164, 191, 179, 0.95) 0%, rgba(164, 191, 179, 0) 70%),
+    radial-gradient(56% 68% at 28% 16%, rgba(244, 244, 241, 0.95) 0%, rgba(244, 244, 241, 0) 68%),
+    radial-gradient(72% 86% at 2% 112%, rgba(203, 196, 184, 1) 0%, rgba(203, 196, 184, 0) 66%),
+    linear-gradient(165deg, #d9e3e0 0%, #e3e5df 50%, #e6e4dd 100%);
+  --sc-bar: rgba(250, 249, 245, 0.56);
+  --sc-bar-ink: #16150f;
+  --sc-bar-hover: rgba(22, 21, 15, 0.12);
+  --sc-win: #fbfaf7;
+  --sc-win-top: #ebe9e3;
+  --sc-win-edge: rgba(0, 0, 0, 0.2);
+  --sc-win-ink: rgba(27, 26, 22, 0.68);
+  --sc-win-ink-2: rgba(27, 26, 22, 0.64);
+  --sc-term: #f4f2ed;
+  --sc-term-ok: #3d6b33;
+  --sc-light: rgba(27, 26, 22, 0.2);
+  --sc-edge: rgba(22, 21, 15, 0.2);
+}
+
+/* The panel's own sheet clips the body of its window. This body is a page: it scrolls. */
+body.sc-page {
+  overflow: visible;
+  background: var(--glass-solid);
+  color: var(--ink);
+  font: 400 14px / 21px var(--sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+.sc {
+  --gutter: 20px;
+  --margin: 76px;
+  max-width: 1528px;
+  margin: 0 auto;
+  padding: 0 var(--gutter) 64px;
+}
+/* The page's own buttons. The app's keep the app's manners: these rules stay out of the stage. */
+.sc-chip,
+.sc-seg-item,
+.sc-step-btn,
+.sc-item,
+.sc-close {
+  cursor: pointer;
+}
+
+/* The small label of a margin column, as the app sets its own. */
+.sc-label {
+  font: 600 11px / 28px var(--sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+ * The title strip: at most 64 px tall on a desktop.
+ * ------------------------------------------------------------------------- */
+.sc-top {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon name tagline theme"
+    "icon truth truth theme";
+  /* The rows are set, so the two faces can sit on one baseline without making the strip taller. */
+  grid-template-rows: 27px 18px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.sc-icon {
+  grid-area: icon;
+  align-self: center;
+  width: 36px;
+  height: 36px;
+  margin-right: 12px;
+}
+.sc-name {
+  grid-area: name;
+  font: 600 21px / 27px var(--serif);
+  letter-spacing: -0.01em;
+}
+.sc-tagline {
+  grid-area: tagline;
+  margin-left: 12px;
+  font: 400 14px / 27px var(--sans);
+  color: var(--ink-2);
+}
+.sc-truth {
+  grid-area: truth;
+  font: 400 12.5px / 18px var(--sans);
+  color: var(--ink-3);
+}
+
+/* ---------------------------------------------------------------------------
+ * The stage and what stands beside it.
+ * ------------------------------------------------------------------------- */
+.sc-show-row {
+  display: grid;
+  gap: 24px 20px;
+  margin-top: 16px;
+}
+.sc-figure {
+  min-width: 0;
+  margin: 0;
+  scroll-margin-top: 12px;
+}
+
+/* The drawn Mac. Its desk is laid out at one size and scaled to the column: nothing in it reflows. */
+.sc-stage {
+  position: relative;
+  max-width: 1180px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--sc-term);
+  box-shadow: 0 0 0 1px var(--sc-edge);
+}
+.sc-desk {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+  color: var(--ink);
+  font-family: var(--sans);
+}
+.sc-wall {
+  position: absolute;
+  inset: 0;
+  background: var(--sc-wall);
+}
+
+.sc-bar {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px 0 18px;
+  background: var(--sc-bar);
+  /* Prefixed first, as in the panel's glass: the build drops the standard one otherwise. */
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  color: var(--sc-bar-ink);
+  font: 500 13px / 28px var(--sans);
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sc-menus {
+  display: flex;
+  gap: 18px;
+}
+.sc-menus b {
+  font-weight: 600;
+}
+.sc-grow {
+  flex: 1 1 0;
+}
+.sc-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.sc-item:hover {
+  background: var(--sc-bar-hover);
+}
+/* With the panel hidden the item is the way back to it: the page marks it, the app does not. */
+.sc-item[data-back="true"] {
+  background: var(--sc-bar-hover);
+  box-shadow: 0 0 0 1px var(--sc-bar-ink);
+}
+.sc-item:focus-visible {
+  outline: 2px solid var(--sc-bar-ink);
+  outline-offset: -2px;
+}
+/* The app's own drawing, used as the system uses a template image: its shape, in the bar's ink. */
+.sc-glyph {
+  width: 22px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: var(--glyph) center / 22px 18px no-repeat;
+  mask: var(--glyph) center / 22px 18px no-repeat;
+}
+.sc-clock {
+  margin-left: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Two windows of someone's ordinary work, in the look of the day. Quiet: the app is the subject. */
+.sc-win {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--sc-win);
+  box-shadow:
+    0 0 0 0.5px var(--sc-win-edge),
+    0 18px 44px -14px rgba(0, 0, 0, 0.4);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sc-win-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  background: var(--sc-win-top);
+  color: var(--sc-win-ink-2);
+  font: 500 12px / 30px var(--sans);
+}
+.sc-win-bar i,
+.sc-light,
+.sc-close i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--sc-light);
+}
+.sc-win-bar i {
+  width: 11px;
+  height: 11px;
+}
+.sc-win-bar span {
+  flex: 1;
+  /* Centred on the window, not on what the three buttons leave. */
+  padding-right: 47px;
+  text-align: center;
+}
+.sc-win-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--sc-win-ink);
+}
+/* Where each one sits is worked out from where the panel sits (`scenery` in the page's script). */
+.sc-doc .sc-win-body {
+  padding: 22px 30px;
+  font: 400 11.5px / 17px var(--sans);
+}
+.sc-doc b {
+  display: block;
+  margin-bottom: 1px;
+  font: 600 13px / 18px var(--sans);
+}
+.sc-doc p {
+  margin-top: 8px;
+}
+.sc-term .sc-win-body {
+  padding: 12px 14px;
+  background: var(--sc-term);
+  font: 400 11px / 16px var(--mono);
+  white-space: pre-wrap;
+}
+.sc-term .ok {
+  color: var(--sc-term-ok);
+}
+.sc-term .dim {
+  color: var(--sc-win-ink-2);
+}
+
+/* The settings window, at its real size, with the three buttons the system would draw on it. */
+.sc-settings {
+  position: absolute;
+  z-index: 3;
+  width: 560px;
+  height: 660px;
+}
+.sc-settings-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 11px;
+  box-shadow: var(--shadow);
+}
+/*
+ * The three are drawn without their colours: on this page red and yellow each say one thing, and a
+ * window button is neither. Only the first one works.
+ */
+.sc-close {
+  position: absolute;
+  z-index: 1;
+  left: 4px;
+  top: 4px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.sc-close i {
+  display: block;
+  background: var(--window-ink-3);
+}
+.sc-close:hover i {
+  background: var(--window-ink);
+}
+.sc-close:focus-visible {
+  outline: 2px solid var(--window-ink);
+  outline-offset: -12px;
+  border-radius: 50%;
+}
+/* On a phone the whole window is drawn small: the button keeps a finger's worth of room. */
+.sc-stage[data-alone="true"] .sc-close {
+  left: -8px;
+  top: -8px;
+  width: 68px;
+  height: 68px;
+}
+.sc-stage[data-alone="true"] .sc-close:focus-visible {
+  outline-offset: -24px;
+}
+.sc-light {
+  position: absolute;
+  z-index: 1;
+  top: 20px;
+  left: 40px;
+  pointer-events: none;
+}
+.sc-light + .sc-light {
+  left: 60px;
+}
+
+/* The panel's place: 14 px under the menu bar, or 14 px above the bottom edge, as the app puts it. */
+.sc-slot {
+  position: absolute;
+  z-index: 4;
+  right: 14px;
+  top: 42px;
+}
+.sc-stage[data-anchor="bottom"] .sc-slot {
+  top: auto;
+  bottom: 14px;
+}
+/*
+ * Hidden, not gone: the call behind it goes on, and the menu bar still tells it. By opacity, since
+ * parts of the panel set their own visibility; the slot is made inert along with it.
+ */
+.sc-slot[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* One scene back, one forward: for when the list of scenes is under the stage, out of view. */
+.sc-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+.sc-step-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  --round: 9px;
+  width: 44px;
+  height: 40px;
+  border-radius: var(--round);
+  background: var(--button);
+}
+.sc-step-btn:hover {
+  background: var(--button-hover);
+}
+.sc-step-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.sc-step-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 14.5px / 20px var(--sans);
+}
+.sc-step-name span {
+  font: 400 12px / 20px var(--mono);
+  color: var(--ink-3);
+}
+
+/*
+ * The line about the scene. Every line it may hold lies in the same place, unseen, so the place
+ * keeps the room of the longest at any width and nothing under it moves.
+ */
+.sc-caption {
+  display: grid;
+  grid-template-columns: var(--margin) minmax(0, 1fr);
+  align-items: baseline;
+  margin-top: 10px;
+}
+.sc-says,
+.sc-says-all {
+  display: grid;
+}
+.sc-says > *,
+.sc-says-all > * {
+  grid-area: 1 / 1;
+}
+.sc-says-all {
+  visibility: hidden;
+  pointer-events: none;
+}
+.sc-caption p {
+  align-self: start;
+  font: 400 16.5px / 26px var(--serif);
+  text-wrap: pretty;
+}
+/* The panel is out of sight: the line says so, with the way back beside it. */
+.sc-away {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+/* The button is a little taller than a line of text and must not make the line taller. */
+.sc-back {
+  margin-block: -1px;
+}
+
+/* ---------------------------------------------------------------------------
+ * The scenes and the three switches.
+ * ------------------------------------------------------------------------- */
+.sc-rail {
+  min-width: 0;
+}
+.sc-rail-title {
+  display: none;
+}
+.sc-groups {
+  display: grid;
+  gap: 12px;
+}
+.sc-group {
+  display: grid;
+  grid-template-columns: var(--margin) minmax(0, 1fr);
+  align-items: start;
+}
+.sc-group[data-lead] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sc-cell {
+  display: flex;
+}
+.sc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  --round: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--round);
+  background: var(--button);
+  font: 500 12.5px / 28px var(--sans);
+  white-space: nowrap;
+}
+.sc-chip:hover {
+  background: var(--button-hover);
+}
+.sc-chip[aria-current="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+/* The scene that plays by itself leads the list, at the width of the column. */
+.sc-group[data-lead] .sc-cell {
+  flex: 1;
+}
+.sc-first {
+  --round: 9px;
+  flex: 1;
+  height: 36px;
+  padding: 0 12px 0 10px;
+  font-size: 13.5px;
+}
+
+.sc-switches {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+.sc-switch {
+  display: grid;
+  grid-template-columns: var(--margin) minmax(0, 1fr);
+  align-items: center;
+}
+.sc-seg {
+  position: relative;
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--button);
+}
+.sc-seg-item {
+  --round: 6px;
+  flex: 1;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--round);
+  color: var(--ink-2);
+  font: 500 12.5px / 24px var(--sans);
+  text-align: center;
+  white-space: nowrap;
+}
+.sc-seg-item:hover {
+  color: var(--ink);
+}
+.sc-seg-item[aria-pressed="true"] {
+  background: var(--window-chosen);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 0.5px var(--window-chosen-edge),
+    0 1px 1.5px rgba(0, 0, 0, 0.12);
+}
+/* The look is also chosen from the title strip, at its right end. */
+.sc-top > .sc-seg {
+  grid-area: theme;
+  align-self: center;
+  margin-left: 12px;
+}
+/* What a group of switches is called, for whoever does not see where it sits. */
+.sc-legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sc-chip:focus-visible,
+.sc-seg-item:focus-visible,
+.sc-step-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  /* The shared sheet rounds whatever has the keyboard; these keep their own corners. */
+  border-radius: var(--round);
+}
+
+/* ---------------------------------------------------------------------------
+ * The three notes under the stage.
+ * ------------------------------------------------------------------------- */
+.sc-notes {
+  margin-top: 56px;
+}
+.sc-note {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  column-gap: 40px;
+  align-items: start;
+  padding: 26px 0 44px;
+  border-top: 1px solid var(--hair);
+}
+.sc-note:last-child {
+  padding-bottom: 0;
+}
+.sc-title {
+  font: 600 20px / 27px var(--serif);
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+.sc-lead {
+  max-width: 68ch;
+  font: 400 15.5px / 25px var(--sans);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.sc-lines li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px solid var(--hair);
+}
+.sc-lines li:first-child {
+  padding-top: 1px;
+  border-top: 0;
+}
+.sc-lines li:last-child {
+  padding-bottom: 0;
+}
+.sc-count {
+  font: 500 12px / 25px var(--mono);
+  color: var(--ink-3);
+}
+.sc-lines p {
+  max-width: 74ch;
+  font: 400 15.5px / 25px var(--sans);
+  text-wrap: pretty;
+}
+/* A line shows what it says: the two faces, and the three colours on the one thing each means. */
+.sc-show[data-face="serif"] {
+  font-family: var(--serif);
+  font-size: 16.5px;
+}
+.sc-show[data-face="mono"] {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  color: var(--ink-machine);
+}
+.sc-show[data-tone] {
+  font-weight: 600;
+}
+.sc-show[data-tone="mark"] {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--mark);
+  color: var(--on-mark);
+}
+.sc-show[data-tone="stop"] {
+  color: var(--stop);
+}
+.sc-show[data-tone="work"] {
+  color: var(--work);
+}
+
+/* Four pictures at one scale, each in the middle of its mat, with what the app kept of it. */
+.sc-dirs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: auto auto;
+  gap: 14px 20px;
+  margin-top: 22px;
+}
+.sc-dir {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  margin: 0;
+}
+.sc-mat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--back-room);
+}
+.sc-mat img {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  /* A little rounder than the roundest of the four, so none shows the page it was pictured on. */
+  border-radius: 12px;
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.45);
+}
+/* The fourth is loose blocks, cut to their own outline: the shadow follows the outline, not a box. */
+.sc-dir[data-direction="d4"] img {
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 7px 9px rgba(0, 0, 0, 0.26));
+}
+:root[data-theme="dark"] .sc-mat img[data-look="light"],
+:root[data-theme="light"] .sc-mat img[data-look="dark"] {
+  display: none;
+}
+.sc-dir b {
+  display: block;
+  font: 600 16px / 24px var(--serif);
+}
+.sc-dir p {
+  margin-top: 2px;
+  font: 400 13.5px / 20px var(--sans);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+/* ---------------------------------------------------------------------------
+ * Wide: the scenes stand beside the stage, and everything to choose is on the first screen.
+ * ------------------------------------------------------------------------- */
+@media (min-width: 1200px) {
+  .sc-show-row {
+    grid-template-columns: minmax(0, 1fr) 304px;
+    align-items: start;
+  }
+  .sc-step {
+    display: none;
+  }
+}
+/* A short window on a laptop: the list closes up a little so its last switch stays on the first screen. */
+@media (min-width: 1200px) and (max-height: 760px) {
+  .sc-groups {
+    gap: 9px;
+  }
+  .sc-switches {
+    gap: 6px;
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+}
+/* Shorter still (a small laptop with the browser's bars on): each row gives up two pixels, the spaces stay. */
+@media (min-width: 1200px) and (max-height: 700px) {
+  .sc-chip {
+    height: 26px;
+    line-height: 26px;
+  }
+  .sc-first {
+    height: 34px;
+  }
+  .sc-switch .sc-seg-item {
+    height: 22px;
+    line-height: 22px;
+  }
+}
+
+/* Under that, the scenes go below the stage, in as many columns as fit. */
+@media (max-width: 1199px) {
+  .sc-rail-title {
+    display: block;
+    margin-bottom: 4px;
+  }
+  .sc-groups {
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    gap: 14px 28px;
+  }
+  .sc-group[data-lead] {
+    grid-column: 1 / -1;
+  }
+  .sc-first {
+    flex: none;
+  }
+  .sc-switches {
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    gap: 10px 28px;
+  }
+  .sc-note {
+    grid-template-columns: 200px minmax(0, 1fr);
+    column-gap: 28px;
+  }
+  .sc-dirs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+  .sc-dir {
+    margin-bottom: 18px;
+  }
+}
+
+/* A phone: a 16 px gutter, everything to tap at least 40 px tall, one column. */
+@media (max-width: 699px) {
+  .sc {
+    --gutter: 16px;
+    padding-bottom: 48px;
+  }
+  .sc-top {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "icon name theme"
+      "tagline tagline tagline"
+      "truth truth truth";
+    grid-template-rows: auto;
+    align-items: center;
+    row-gap: 2px;
+    padding: 8px 0 12px;
+  }
+  .sc-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .sc-tagline {
+    margin-left: 0;
+    line-height: 21px;
+  }
+  .sc-truth {
+    margin-top: 4px;
+  }
+  .sc-caption p {
+    font-size: 16px;
+  }
+  .sc-first {
+    flex: 1;
+  }
+  .sc-seg {
+    justify-self: stretch;
+  }
+  .sc-top > .sc-seg {
+    justify-self: end;
+  }
+  .sc-notes {
+    margin-top: 40px;
+  }
+  .sc-note {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+    padding: 22px 0 34px;
+  }
+  /* The four stay two by two, on a thinner mat so each picture keeps what width there is. */
+  .sc-dirs {
+    column-gap: 12px;
+  }
+  .sc-mat {
+    padding: 8px;
+  }
+}
+
+/*
+ * A finger: on a phone, and on anything wider that is still touched (a tablet). Everything of the
+ * page there is to tap is at least 40 px tall.
+ */
+@media (max-width: 699px), (pointer: coarse) {
+  .sc-label {
+    line-height: 40px;
+  }
+  /* Beside the line about the scene the label sits on the line's own first row. */
+  .sc-caption > .sc-label {
+    line-height: 26px;
+  }
+  .sc-chips {
+    gap: 8px;
+  }
+  .sc-chip {
+    --round: 9px;
+    height: 40px;
+    padding: 0 13px;
+    font-size: 14px;
+  }
+  .sc-seg {
+    border-radius: 10px;
+  }
+  .sc-seg-item {
+    --round: 8px;
+    height: 40px;
+    padding: 0 12px;
+    font-size: 14px;
+    line-height: 40px;
+  }
+  /* The widest switch has to fit a column of the list, 300 px with its label. */
+  .sc-switch .sc-seg-item {
+    padding: 0 7px;
+  }
+  /*
+   * The menu-bar item is drawn as small as the desktop is. It answers over 40 px of the page all
+   * the same, from the top of the stage down; where the panel is in the way, the panel answers.
+   */
+  .sc-item::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -3px;
+    width: max(100%, 44px / var(--sc-scale, 1));
+    height: calc(40px / var(--sc-scale, 1));
+    transform: translateX(-50%);
+  }
+}
+/* The narrowest phones: the widest switch still ends inside the page's margin. */
+@media (max-width: 339px) {
+  .sc-switch .sc-seg-item {
+    padding: 0 3px;
+  }
+}

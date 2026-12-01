@@ -388,6 +388,8 @@ export class App {
 
   private onCall(view: CallView): void {
     const before = this.call.value;
+    // What changed, changed now: a countdown that starts here must not start from a second gone by.
+    this.now.value = this.clock();
     this.call.value = view;
     this.report(view);
     if (before.phase !== "ended" && view.phase === "ended") this.remember(view);

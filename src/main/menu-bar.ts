@@ -1,9 +1,7 @@
 import { join } from "node:path";
 import { Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, Tray } from "electron";
 import type { CallBadge, Language } from "../shared/shell.js";
-import { callOpen, trayTitle } from "./badge.js";
-
-type Glyph = "idle" | "call" | "muted" | "attention";
+import { callOpen, type TrayGlyph, trayGlyph, trayTitle } from "./badge.js";
 
 export interface MenuBarOptions {
   resourcesDir: string;
@@ -58,10 +56,10 @@ const WORDS = {
  */
 export class MenuBar {
   private readonly tray: Tray;
-  private readonly icons: Record<Glyph, NativeImage>;
+  private readonly icons: Record<TrayGlyph, NativeImage>;
   private badge: CallBadge = { phase: "idle", session: "", muted: false, approvals: 0, working: false };
   private clock: ReturnType<typeof setInterval> | null = null;
-  private glyph: Glyph = "idle";
+  private glyph: TrayGlyph = "idle";
   private title = "";
 
   constructor(private readonly options: MenuBarOptions) {
@@ -70,6 +68,7 @@ export class MenuBar {
       call: this.icon("call"),
       muted: this.icon("muted"),
       attention: this.icon("attention"),
+      link: this.icon("link"),
     };
     this.tray = new Tray(this.icons.idle);
     this.tray.setIgnoreDoubleClickEvents(true);
@@ -95,9 +94,7 @@ export class MenuBar {
   }
 
   private render(): void {
-    const badge = this.badge;
-    const inCall = badge.phase === "starting" || badge.phase === "live" || badge.phase === "reconnecting";
-    const glyph: Glyph = !inCall ? "idle" : badge.approvals > 0 ? "attention" : badge.muted ? "muted" : "call";
+    const glyph = trayGlyph(this.badge);
     if (glyph !== this.glyph) {
       this.glyph = glyph;
       this.tray.setImage(this.icons[glyph]);
@@ -151,7 +148,7 @@ export class MenuBar {
     return Menu.buildFromTemplate(items);
   }
 
-  private icon(glyph: Glyph): NativeImage {
+  private icon(glyph: TrayGlyph): NativeImage {
     // `...Template.png` (with its `@2x`) is tinted by macOS for a light or dark menu bar.
     const image = nativeImage.createFromPath(join(this.options.resourcesDir, "tray", `${glyph}Template.png`));
     if (process.platform === "darwin") image.setTemplateImage(true);

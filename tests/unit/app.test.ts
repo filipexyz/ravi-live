@@ -370,6 +370,18 @@ describe("bringing the panel up by itself", () => {
   });
 });
 
+describe("the clock the panel counts by", () => {
+  it("is read when the call changes, so a request never starts from a second gone by", async () => {
+    const built = await live();
+    built.app.tick();
+    // Most of a second later, before the next tick, a request arrives.
+    built.clock.now += 700;
+    expect(built.app.now.value).toBe(built.clock.now - 700);
+    request(built, "ap_1");
+    expect(built.app.now.value).toBe(built.clock.now);
+  });
+});
+
 describe("a yes only counts when the person could have read the request", () => {
   it("ignores a tap that lands as the request appears, and takes it a moment later", async () => {
     const built = await live();

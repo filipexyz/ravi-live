@@ -1,7 +1,7 @@
 import type { MenuItemConstructorOptions } from "electron";
 import { describe, expect, it } from "vitest";
 import { appMenuTemplate } from "../../src/main/app-menu.js";
-import { callLive, callOpen, IDLE_BADGE, sanitizeBadge, trayTitle } from "../../src/main/badge.js";
+import { callLive, callOpen, IDLE_BADGE, sanitizeBadge, trayGlyph, trayTitle } from "../../src/main/badge.js";
 
 describe("what a window reports about its call", () => {
   it("is taken as told only where it is well formed", () => {
@@ -55,7 +55,27 @@ describe("what a window reports about its call", () => {
     expect(trayTitle({ ...asked, phase: "reconnecting" }, at, "en")).toBe("approve 4:31");
     expect(trayTitle({ ...asked, approvalDue: undefined }, at, "pt-BR")).toBe("aprovar");
     expect(trayTitle({ ...asked, approvalDue: at - 5 }, at, "pt-BR")).toBe("aprovar 0:00");
+    // A started second still counts, as on the panel: 4:30 and a bit left reads 4:31.
+    expect(trayTitle({ ...asked, approvalDue: at + 270_400 }, at, "pt-BR")).toBe("aprovar 4:31");
     expect(trayTitle({ ...live, phase: "ended" }, at, "pt-BR")).toBe("");
+  });
+
+  it("is drawn in the menu bar as what the title beside it says", () => {
+    const live = { ...IDLE_BADGE, phase: "live" as const, session: "main", startedAt: 1 };
+    expect(trayGlyph(IDLE_BADGE)).toBe("idle");
+    expect(trayGlyph(live)).toBe("call");
+    expect(trayGlyph({ ...live, working: true })).toBe("call");
+    expect(trayGlyph({ ...live, muted: true })).toBe("muted");
+    expect(trayGlyph({ ...live, muted: true, approvals: 2 })).toBe("attention");
+    // No sound is flowing while the link is made or put back: never the level, muted or not.
+    expect(trayGlyph({ ...live, phase: "starting" })).toBe("link");
+    expect(trayGlyph({ ...live, phase: "starting", muted: true })).toBe("link");
+    expect(trayGlyph({ ...live, phase: "reconnecting" })).toBe("link");
+    expect(trayGlyph({ ...live, phase: "reconnecting", muted: true })).toBe("link");
+    // A request still waits for its tap while the link is put back, and the title still says so.
+    expect(trayGlyph({ ...live, phase: "reconnecting", approvals: 1 })).toBe("attention");
+    expect(trayGlyph({ ...live, phase: "ended", muted: true, approvals: 1 })).toBe("idle");
+    expect(trayGlyph({ ...live, phase: "failed" })).toBe("idle");
   });
 
   it("knows when a call is open on the server and when there is one to mute", () => {
@@ -66,6 +86,16 @@ describe("what a window reports about its call", () => {
     expect(
       ["idle", "starting", "live", "reconnecting", "ended", "failed"].map((phase) => callLive(badge(phase))),
     ).toEqual([false, false, true, true, false, false]);
+  });
+
+  it("puts a request before a muted microphone, and is at rest with no call open", () => {
+    const live = { ...IDLE_BADGE, phase: "live" as const, session: "main", startedAt: 1 };
+    expect(trayGlyph({ ...live, approvals: 1 })).toBe("attention");
+    expect(trayGlyph({ ...live, approvals: 2, muted: true })).toBe("attention");
+    // With no call open there is nothing to say, whatever the last report carried.
+    for (const phase of ["idle", "ended", "failed"] as const) {
+      expect(trayGlyph({ ...live, phase, muted: true, approvals: 1 })).toBe("idle");
+    }
   });
 });
 

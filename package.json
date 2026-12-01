@@ -21,7 +21,7 @@
     "test:e2e": "playwright test",
     "test:web": "playwright test --config playwright.web.config.ts",
     "web:dev": "vite --config vite.web.config.ts",
-    "web:build": "vite build --config vite.web.config.ts && DEMO_PAGE=settings vite build --config vite.web.config.ts",
+    "web:build": "vite build --config vite.web.config.ts && DEMO_PAGE=settings vite build --config vite.web.config.ts && DEMO_PAGE=showcase vite build --config vite.web.config.ts",
     "dist": "electron-vite build && electron-builder --mac --config electron-builder.yml",
     "web:shots": "node tools/shots.mjs",
     "notices": "node tools/notices.mjs",

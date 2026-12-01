@@ -15,7 +15,11 @@ export interface Env {
 
 export const FOLDED_KEY = "ravi-live.folded.v1";
 
+/** A choice storage could not keep: it holds for as long as the window does. */
+let unkept: boolean | null = null;
+
 export function readFolded(): boolean {
+  if (unkept !== null) return unkept;
   try {
     return localStorage.getItem(FOLDED_KEY) === "true";
   } catch {
@@ -26,8 +30,10 @@ export function readFolded(): boolean {
 export function writeFolded(folded: boolean): void {
   try {
     localStorage.setItem(FOLDED_KEY, String(folded));
+    unkept = null;
   } catch {
-    // Remembering the folded form is a convenience.
+    // No storage here: remembering across launches is a convenience, the choice itself is not.
+    unkept = folded;
   }
 }
 

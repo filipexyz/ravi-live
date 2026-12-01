@@ -29,6 +29,8 @@ npm install
 npm run dev        # the app, with reload
 npm run build      # out/
 npm start          # the built app
+npm run web:dev    # the windows in a browser, on scripted calls; /showcase.html is the page that shows the app
+npm run web:build  # dist-web/: each page as one self-contained file (showcase.html is the one to publish)
 ```
 
 ## Check it
@@ -38,7 +40,7 @@ npm run typecheck
 npm run lint
 npm test                              # unit tests (the call, the reducer, the shell's relay and stores)
 npm run build && npm run test:e2e     # the built app against a fake gateway and a real WebRTC peer
-npm run test:web                      # the settings window in a real browser: what fits, what moves, where the keyboard is
+npm run test:web                      # the settings window and the page that shows the app, in a real browser
 ```
 
 The end-to-end tests need a display; on Linux run them under `xvfb-run -a`.
@@ -48,6 +50,8 @@ The end-to-end tests need a display; on Linux run them under `xvfb-run -a`.
 ```
 src/core/       the call, with no Electron in it: microphone, offer, reconnect, mute, approvals, and
                 the reducer that turns the voice/{call} stream into what the screen shows
+src/demo/       the windows in a browser, with no server: one scene per state, a stand-in shell, and
+                the page that shows the app (showcase)
 src/main/       the shell: menu-bar item, floating panel, hotkeys, the key store, and the app://ravi
                 scheme that serves the windows and relays an allowlist of voice commands to the server
 src/preload/    the bridge between a window and the shell

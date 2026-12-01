@@ -43,12 +43,30 @@ export function trayTitle(badge: CallBadge, now: number, language: Language): st
   if (badge.phase === "starting") return words.connecting;
   if (!callLive(badge)) return "";
   if (badge.approvals > 0) {
-    const left = badge.approvalDue === undefined ? "" : ` ${minutes((badge.approvalDue - now) / 1000)}`;
+    // Time left is counted up, as the panel counts it: read at the same moment, the two say the same.
+    const left = badge.approvalDue === undefined ? "" : ` ${minutes(Math.ceil((badge.approvalDue - now) / 1000))}`;
     return `${words.approve}${left}`;
   }
   if (badge.phase === "reconnecting") return words.reconnecting;
   const clock = badge.startedAt === undefined ? "" : minutes((now - badge.startedAt) / 1000);
   return badge.muted ? `${words.muted} ${clock}`.trim() : clock;
+}
+
+/** The drawings the menu-bar item has, each one `resources/tray/<glyph>Template.png` and its `@2x`. */
+export const TRAY_GLYPHS = ["idle", "call", "muted", "attention", "link"] as const;
+export type TrayGlyph = (typeof TRAY_GLYPHS)[number];
+
+/**
+ * What the menu-bar item draws. It follows the title beside it, case by case, so the two never
+ * say different things. A link that is not up yet, or is being put back, shows the three dots and
+ * not the level: no sound is flowing, whatever the microphone is set to.
+ */
+export function trayGlyph(badge: CallBadge): TrayGlyph {
+  if (badge.phase === "starting") return "link";
+  if (!callLive(badge)) return "idle";
+  if (badge.approvals > 0) return "attention";
+  if (badge.phase === "reconnecting") return "link";
+  return badge.muted ? "muted" : "call";
 }
 
 function minutes(seconds: number): string {

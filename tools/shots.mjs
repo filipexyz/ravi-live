@@ -4,6 +4,8 @@
 //   node tools/shots.mjs --page settings          every state of the settings window
 //   node tools/shots.mjs --scenes working,approval --themes dark --lang en --anchor bottom
 //   node tools/shots.mjs --full                   the whole page as well as the panel alone
+//   node tools/shots.mjs --page showcase --full   the page that shows the app, top to bottom, scene by scene
+//   node tools/shots.mjs --page showcase --full --width 390 --height 844     the same on a phone
 //
 // It serves src/demo with Vite and drives it with the Chromium that Playwright installed. Pictures
 // land in shots/<page>/<theme>-<scene>.png. The demo page lists its own scenes in `window.__scenes`.
@@ -79,7 +81,10 @@ try {
           height: Math.min(viewport.height, box.height + margin * 2),
         },
       });
-      if (has("full")) await tab.screenshot({ path: resolve(out, `${theme}-${scene}-full.png`) });
+      // The bare pages are one screen; the page that shows the app is a document, taken to its end.
+      if (has("full")) {
+        await tab.screenshot({ path: resolve(out, `${theme}-${scene}-full.png`), fullPage: page === "showcase" });
+      }
       const overflow = await tab.evaluate(() => {
         const wide = [];
         for (const element of document.querySelectorAll("[data-panel] *")) {

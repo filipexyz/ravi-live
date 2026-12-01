@@ -6,6 +6,8 @@ import { DEFAULT_SETTINGS, type Shell, type ShellState } from "../shared/shell.j
  */
 export interface DemoShell extends Shell {
   set(patch: Partial<ShellState>): void;
+  /** What it reports right now, with no wait: for a page that tells one window what the other saved. */
+  peek(): ShellState;
 }
 
 export function createDemoShell(): DemoShell {
@@ -32,6 +34,7 @@ export function createDemoShell(): DemoShell {
       state = { ...state, ...patch };
       publish();
     },
+    peek: () => state,
     getState: async () => state,
     onState(listener) {
       listeners.add(listener);
