@@ -1,0 +1,56 @@
+# Ravi Live
+
+Talk to a Ravi session from the Mac, in real time. A menu-bar app with a small floating panel, built on
+[`@ravi-os/voice`](https://www.npmjs.com/package/@ravi-os/voice) and focused on live mode.
+
+The voice is only a mouth and ears. When you ask for real work, the voice hands it to the Ravi session
+behind it, which works with its own tools and reports back. The panel keeps the two apart: the conversation
+happening now, and the work happening behind it. Approvals are always a click on the exact request, never a
+spoken yes. Hanging up never cancels work that is already running.
+
+## What it needs
+
+- A Ravi server with the HTTP gateway on (`RAVI_HTTP_PORT`) and live voice configured
+  (`ravi voice engines check`).
+- A device key for this Mac, created on the server by its operator:
+
+  ```bash
+  ravi voice devices pair --contact <contact> --label "Mac" --session main --execute
+  ```
+
+  The key is shown once and lasts 30 days. The app asks for the server address and the key the first time it
+  opens, and keeps the key encrypted with the macOS keychain. The key never reaches a window: the app's main
+  process adds it to each request.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # the app, with reload
+npm run build      # out/
+npm start          # the built app
+```
+
+## Check it
+
+```bash
+npm run typecheck
+npm run lint
+npm test                              # unit tests (the call, the reducer, the shell's relay and stores)
+npm run build && npm run test:e2e     # the built app against a fake gateway and a real WebRTC peer
+```
+
+The end-to-end tests need a display; on Linux run them under `xvfb-run -a`.
+
+## How it is put together
+
+```
+src/core/       the call, with no Electron in it: microphone, offer, reconnect, mute, approvals, and
+                the reducer that turns the voice/{call} stream into what the screen shows
+src/main/       the shell: menu-bar item, floating panel, hotkeys, the key store, and the app://ravi
+                scheme that serves the windows and relays an allowlist of voice commands to the server
+src/preload/    the bridge between a window and the shell
+src/renderer/   the windows
+src/shared/     types and names both sides use
+tests/          unit, main-process and end-to-end tests
+```
