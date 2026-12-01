@@ -1,0 +1,10 @@
+# One flat node_modules: the layout this project is built and checked with. bun writes it here by
+# default, but a bunfig in the home folder can ask for the other one, where every package sits
+# behind a link. The app's code comes out the same there, under other file names: the built files
+# say which folder each module came from.
+[install]
+linker = "hoisted"
+
+# The scripts run on Node (see "Run it" in the README), and `--bun` does not change that here.
+[run]
+bun = false

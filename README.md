@@ -24,29 +24,38 @@ request, read to its end, never a spoken yes. Hanging up never cancels work that
 
 ## Run it
 
+[bun](https://bun.sh) installs the dependencies and runs the scripts. Node 22 or newer is still needed, on
+your `PATH`: electron-vite, Vitest, Playwright and the tools under `tools/` run on Node, and bun only
+starts them. Where bun finds no `node` it takes the name itself and says nothing: `bun run dist`,
+`bun run test` and the notices scripts then stop with a line that says so, and the other scripts do not notice.
+
 ```bash
-npm install
-npm run dev        # the app, with reload
-npm run build      # out/
-npm start          # the built app
-npm run web:dev    # the windows in a browser, on scripted calls; /showcase.html is the page that shows the app
-npm run web:build  # dist-web/: each page as one self-contained file (showcase.html is the one to publish)
-npm run dist       # on a Mac: release/mac-arm64/Ravi Live.app, signed ad hoc
+bun install
+bun run dev        # the app, with reload
+bun run build      # out/
+bun run start      # the built app
+bun run web:dev    # the windows in a browser, on scripted calls; /showcase.html is the page that shows the app
+bun run web:build  # dist-web/: each page as one self-contained file (showcase.html is the one to publish)
+bun run dist       # on a Mac: release/mac-arm64/Ravi Live.app, signed ad hoc
 ```
 
 The app bundles three typefaces and a few libraries. Their licences ship in
-`resources/THIRD-PARTY-NOTICES.txt`; after changing a bundled dependency, run `npm run notices`.
+`resources/THIRD-PARTY-NOTICES.txt`; after changing a bundled dependency, run `bun run notices`.
+`bun run dist` runs two checks first and packages nothing when one fails: that file against `node_modules`,
+and the icon PNGs as a set (their sizes, glyphs of pure black, one drawing at 1x and at 2x). Neither compares
+a PNG with its SVG source, so render the icons again after changing a drawing.
 
 ## Check it
 
 ```bash
-npm run typecheck
-npm run lint
-npm test                              # unit tests (the call, the reducer, the shell's relay and stores)
-npm run build && npm run test:e2e     # the built app against a fake gateway and a real WebRTC peer
-npm run test:web                      # the settings window and the page that shows the app, in a real browser
+bun run typecheck
+bun run lint
+bun run test                          # unit tests (the call, the reducer, the shell's relay and stores)
+bun run build && bun run test:e2e     # the built app against a fake gateway and a real WebRTC peer
+bun run test:web                      # the settings window and the page that shows the app, in a real browser
 ```
 
+Keep the `run`: `bun test` and `bun build` are bun's own test runner and bundler, not these scripts.
 The end-to-end tests need a display; on Linux run them under `xvfb-run -a`.
 
 ## The icons

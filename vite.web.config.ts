@@ -11,8 +11,8 @@ import { smallPng } from "./tools/small-png.js";
  * self-contained HTML file (scripts, styles, fonts and pictures inside), so it can be published as
  * a single file anywhere.
  *
- *   npm run web:dev                 the demo with hot reload
- *   npm run web:build               dist-web/index.html, settings.html and showcase.html
+ *   bun run web:dev                 the demo with hot reload
+ *   bun run web:build               dist-web/index.html, settings.html and showcase.html
  *
  * index and settings are the bare pages the tests and the screenshots drive; showcase is the page
  * that shows the app to a person. A single-file build takes one page at a time; DEMO_PAGE picks

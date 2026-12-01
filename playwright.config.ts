@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 /**
  * End-to-end: the built app, a stand-in gateway and a real browser peer as the "voice".
- * Needs `npm run build` first. On Linux run it under a display: `xvfb-run -a npm run test:e2e`.
+ * Needs `bun run build` first. On Linux run it under a display: `xvfb-run -a bun run test:e2e`.
  */
 export default defineConfig({
   testDir: "tests/e2e",

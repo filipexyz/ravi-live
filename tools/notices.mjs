@@ -2,14 +2,32 @@
 /**
  * Writes resources/THIRD-PARTY-NOTICES.txt: the licences of what is bundled into the app (the
  * typefaces and the libraries the windows are built with). Electron ships its own licence files
- * beside the binary. Run it after changing a bundled dependency; `--check` fails when the file on
- * disk is not what would be written.
+ * beside the binary. Run it after changing a bundled dependency.
+ *
+ *   node tools/notices.mjs                  writes the file
+ *   node tools/notices.mjs --check          fails when the file on disk is not what would be written
+ *   node tools/notices.mjs [--check] <dir>  either, for a project laid out the same way under another folder
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+// `bun run` starts this with the `node` it finds on PATH. When there is none it answers to the name
+// itself and says nothing. `dist` checks the notices before it builds, so this is where it stops
+// rather than package an app built on a runtime it was never built or tested on.
+if (process.versions.bun) {
+  fail(`tools/notices.mjs runs on Node, and bun ${process.versions.bun} took its place: put Node 22 or newer on PATH.`);
+}
+
+const args = process.argv.slice(2);
+const checking = args.includes("--check");
+const elsewhere = args.find((arg) => !arg.startsWith("--"));
+const root = elsewhere ? resolve(elsewhere) : join(dirname(fileURLToPath(import.meta.url)), "..");
 const target = join(root, "resources", "THIRD-PARTY-NOTICES.txt");
 
 /** A package without a licence file of its own takes the text of the repository it is built from. */
@@ -35,14 +53,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
-/** Everything that ends up inside the app. A bundled dependency that is missing here is a bug. */
+/**
+ * Everything that ends up inside the app. A bundled dependency that is missing here is a bug.
+ * `from` names the bundled package that brings one the project does not ask for itself.
+ */
 const BUNDLED = [
   { name: "@fontsource-variable/literata", what: "Literata, the typeface of what is said" },
   { name: "@fontsource/ibm-plex-sans", what: "IBM Plex Sans, the typeface of the controls" },
   { name: "@fontsource/ibm-plex-mono", what: "IBM Plex Mono, the typeface of the session's work" },
   { name: "preact", what: "the library the windows are drawn with" },
   { name: "@preact/signals", what: "state for the windows" },
-  { name: "@preact/signals-core", what: "state for the windows" },
+  { name: "@preact/signals-core", what: "state for the windows", from: "@preact/signals" },
   { name: "@ravi-os/voice", what: "the Ravi voice kit", fallback: RAVI_MIT },
 ];
 
@@ -54,8 +75,28 @@ function read(path) {
   }
 }
 
+/**
+ * The folder of a package as the code in `from` gets it: the nearest node_modules at or above that
+ * folder that holds one. That is the copy the bundler takes, and it is not always at the top: an
+ * install may keep what a package asks for beside that package, each behind a link.
+ */
+function packageDir(name, from) {
+  for (let at = realpathSync(from); ; at = dirname(at)) {
+    const dir = join(at, "node_modules", name);
+    if (existsSync(join(dir, "package.json"))) return dir;
+    if (dirname(at) === at) return null;
+  }
+}
+
+function bundledDir(entry) {
+  const from = entry.from ? packageDir(entry.from, root) : root;
+  const dir = from && packageDir(entry.name, from);
+  if (!dir) fail(`${entry.name} is not installed${entry.from ? ` for ${entry.from}` : ""}: run \`bun install\`.`);
+  return dir;
+}
+
 function section(entry) {
-  const dir = join(root, "node_modules", entry.name);
+  const dir = bundledDir(entry);
   const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   const text = read(join(dir, "LICENSE")) ?? read(join(dir, "LICENSE.md")) ?? entry.fallback;
   if (!text) throw new Error(`${entry.name} has no licence text to ship`);
@@ -78,11 +119,8 @@ const body = [
   ...BUNDLED.map(section),
 ].join("\n");
 
-if (process.argv.includes("--check")) {
-  if (read(target) !== body) {
-    console.error("resources/THIRD-PARTY-NOTICES.txt is out of date: run `npm run notices`.");
-    process.exit(1);
-  }
+if (checking) {
+  if (read(target) !== body) fail("resources/THIRD-PARTY-NOTICES.txt is out of date: run `bun run notices`.");
 } else {
   writeFileSync(target, body);
   console.log(`${target}: ${BUNDLED.length} packages, ${body.length} characters`);

@@ -4,12 +4,14 @@
   "private": true,
   "version": "0.1.0",
   "description": "Talk to a Ravi session from the Mac, live. Built on @ravi-os/voice.",
+  "author": "Filipe Labs",
   "type": "module",
   "main": "out/main/index.js",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=22"
   },
+  "packageManager": "bun@1.3.3",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -22,7 +24,7 @@
     "test:web": "playwright test --config playwright.web.config.ts",
     "web:dev": "vite --config vite.web.config.ts",
     "web:build": "vite build --config vite.web.config.ts && DEMO_PAGE=settings vite build --config vite.web.config.ts && DEMO_PAGE=showcase vite build --config vite.web.config.ts",
-    "dist": "electron-vite build && electron-builder --mac --config electron-builder.yml",
+    "dist": "node tools/icons.mjs --check && node tools/notices.mjs --check && electron-vite build && electron-builder --mac --config electron-builder.yml",
     "web:shots": "node tools/shots.mjs",
     "icons": "node tools/icons.mjs",
     "icons:check": "node tools/icons.mjs --check",
