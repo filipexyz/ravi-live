@@ -262,6 +262,26 @@ describe("during a call", () => {
     expect(call.view.notice?.code).toBe("APPROVAL_CHANGED");
   });
 
+  it("names every way the server refuses an answer", async () => {
+    const cases: Array<[string, string]> = [
+      ["VOICE_APPROVAL_NOT_OPEN", "APPROVAL_GONE"],
+      ["VOICE_NOT_AN_APPROVAL", "APPROVAL_GONE"],
+      ["VOICE_CALL_NOT_ACTIVE", "APPROVAL_GONE"],
+      ["VOICE_CALL_ENDED", "APPROVAL_GONE"],
+      ["VOICE_APPROVER_FORBIDDEN", "APPROVAL_FORBIDDEN"],
+      ["VOICE_CALL_FORBIDDEN", "APPROVAL_FORBIDDEN"],
+      ["VOICE_FAILED", "APPROVAL_FAILED"],
+    ];
+    for (const [code, notice] of cases) {
+      const { call, voice } = await live();
+      voice.call.emit("turn.approval_requested", { approvalId: "ap_1", version: 1, digest: "d", text: "x" });
+      voice.approveError = contractError(code);
+      await call.approve("ap_1");
+      expect(call.view.notice?.code, code).toBe(notice);
+      expect(openApprovals(call.view)[0]?.status, code).toBe("open");
+    }
+  });
+
   it("denies through the call", async () => {
     const { call, voice } = await live();
     voice.call.emit("turn.approval_requested", { approvalId: "ap_1", version: 1, digest: "d", text: "x" });

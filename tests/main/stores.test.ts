@@ -7,7 +7,7 @@ import { type Cipher, KeyStore } from "../../src/main/secret.js";
 import { accelerator, SettingsStore, sanitize } from "../../src/main/settings.js";
 import { DEFAULT_SETTINGS } from "../../src/shared/shell.js";
 
-const temp = () => mkdtempSync(join(tmpdir(), "ravi-voice-"));
+const temp = () => mkdtempSync(join(tmpdir(), "ravi-live-"));
 
 /** Reversible and obviously not the plain text, like the system's encryption. */
 const cipher: Cipher = {

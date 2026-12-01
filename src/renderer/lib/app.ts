@@ -45,7 +45,7 @@ export interface AppOptions {
   now?: () => number;
 }
 
-const RECENT_KEY = "ravi-voice.recent.v1";
+const RECENT_KEY = "ravi-live.recent.v1";
 
 export const DEMO_SESSIONS: SessionTarget[] = [
   { name: "main", agentId: "main", activeCalls: 0 },

@@ -41,7 +41,7 @@ const rendererDir = join(here, "../renderer");
 const devServerUrl = process.env.ELECTRON_RENDERER_URL?.replace(/\/+$/, "");
 
 // Tests and side-by-side builds keep their own state.
-if (process.env.RAVI_VOICE_USER_DATA) app.setPath("userData", process.env.RAVI_VOICE_USER_DATA);
+if (process.env.RAVI_LIVE_USER_DATA) app.setPath("userData", process.env.RAVI_LIVE_USER_DATA);
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -76,7 +76,7 @@ function start(): void {
   const userData = app.getPath("userData");
   settings = new SettingsStore(userData);
   // Linux test machines have no keyring; the Mac always has the Keychain.
-  if (process.platform === "linux" && process.env.RAVI_VOICE_TEST_KEYSTORE === "1")
+  if (process.platform === "linux" && process.env.RAVI_LIVE_TEST_KEYSTORE === "1")
     safeStorage.setUsePlainTextEncryption(true);
   keys = new KeyStore(userData, {
     available: () => safeStorage.isAsyncEncryptionAvailable(),
@@ -125,7 +125,7 @@ function start(): void {
 
   // Nothing to talk to yet: start with the pairing window. Otherwise stay out of the way.
   if (!keys.pairing(settings.get().serverUrl).paired) openSettings("pairing");
-  else if (process.env.RAVI_VOICE_SHOW_PANEL === "1") panel.show("app");
+  else if (process.env.RAVI_LIVE_SHOW_PANEL === "1") panel.show("app");
 }
 
 app.on("window-all-closed", () => {

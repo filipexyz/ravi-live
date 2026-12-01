@@ -430,9 +430,7 @@ export class LiveCall {
           peer.close();
           const code = contractCode(error);
           this.log("reconnect attempt failed", { code, error: String(error) });
-          if (code === "VOICE_CALL_ENDED" || code === "VOICE_CALL_NOT_FOUND") {
-            return this.endLocally("connection_lost", generation);
-          }
+          if (isCallGone(error)) return this.endLocally("connection_lost", generation);
           if (isAuthFailure(error)) return this.endLocally(authReason(error), generation);
         }
       }
@@ -568,7 +566,7 @@ export class LiveCall {
     } catch (error) {
       if (generation !== this.generation) return;
       if (isAuthFailure(error)) this.endLocally(authReason(error), generation);
-      else if (contractCode(error) === "VOICE_CALL_NOT_FOUND") this.endLocally("ended", generation);
+      else if (isCallGone(error)) this.endLocally("ended", generation);
       // Otherwise the server is unreachable: the kit keeps trying and `streamUp` stays false.
     }
   }
@@ -817,11 +815,26 @@ function authReason(error: unknown): string {
   return serverFailure(error).code === "KEY_EXPIRED" ? "key_expired" : "key_invalid";
 }
 
+const GONE_CODES = new Set([
+  "VOICE_APPROVAL_NOT_OPEN",
+  "VOICE_NOT_AN_APPROVAL",
+  "VOICE_CALL_NOT_ACTIVE",
+  "VOICE_CALL_ENDED",
+  "VOICE_CALL_NOT_FOUND",
+]);
+
+/** The server no longer has this call for this device: retrying it is pointless. */
+function isCallGone(error: unknown): boolean {
+  const code = contractCode(error);
+  return code === "VOICE_CALL_ENDED" || code === "VOICE_CALL_NOT_FOUND" || code === "VOICE_CALL_FORBIDDEN";
+}
+
 function approvalNotice(error: unknown): string {
   const code = contractCode(error);
-  if (code === "VOICE_APPROVAL_NOT_OPEN") return "APPROVAL_GONE";
+  // Answered, expired, or the call it belonged to is over: there is nothing left to tap.
+  if (GONE_CODES.has(code)) return "APPROVAL_GONE";
   if (code === "VOICE_APPROVAL_MISMATCH") return "APPROVAL_CHANGED";
-  if (code === "VOICE_APPROVER_FORBIDDEN") return "APPROVAL_FORBIDDEN";
+  if (code === "VOICE_APPROVER_FORBIDDEN" || code === "VOICE_CALL_FORBIDDEN") return "APPROVAL_FORBIDDEN";
   return "APPROVAL_FAILED";
 }
 

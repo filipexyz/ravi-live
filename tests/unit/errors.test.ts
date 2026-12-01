@@ -41,6 +41,11 @@ describe("serverFailure", () => {
     expect(serverFailure(contract("VOICE_SESSION_NOT_FOUND")).code).toBe("SESSION_NOT_FOUND");
   });
 
+  it("says the call was dropped when it ended while it was opening", () => {
+    expect(serverFailure(contract("VOICE_CALL_ENDED")).code).toBe("CALL_DROPPED");
+    expect(serverFailure(contract("VOICE_CALL_NOT_FOUND")).code).toBe("CALL_DROPPED");
+  });
+
   it("keeps only the status of a refused live call, never the provider's words", () => {
     const failure = serverFailure(
       contract("VOICE_FAILED", "live session create failed (401): [redacted] api.vendor.example"),
@@ -80,6 +85,7 @@ describe("failureForEndReason", () => {
     expect(failureForEndReason("device_revoked")).toBe("KEY_INVALID");
     expect(failureForEndReason("daemon_restart")).toBe("SERVER_RESTARTED");
     expect(failureForEndReason("connect_failed")).toBe("LIVE_REFUSED");
+    expect(failureForEndReason("ended")).toBe("CALL_DROPPED");
     expect(failureForEndReason("whatever")).toBe("UNKNOWN");
   });
 });

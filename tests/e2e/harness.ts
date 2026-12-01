@@ -120,14 +120,14 @@ export async function launch(options: { userData?: string } = {}): Promise<Rig> 
   const origin = await gateway.listen();
   const peer = await VoicePeer.open(origin);
   gateway.answer = (offer) => peer.answer(offer);
-  const userData = options.userData ?? mkdtempSync(join(tmpdir(), "ravi-voice-e2e-"));
+  const userData = options.userData ?? mkdtempSync(join(tmpdir(), "ravi-live-e2e-"));
   const app = await electron.launch({
     args: [".", "--no-sandbox", "--password-store=basic", ...FAKE_MEDIA],
     env: {
       ...process.env,
-      RAVI_VOICE_USER_DATA: userData,
-      RAVI_VOICE_SHOW_PANEL: "1",
-      RAVI_VOICE_TEST_KEYSTORE: "1",
+      RAVI_LIVE_USER_DATA: userData,
+      RAVI_LIVE_SHOW_PANEL: "1",
+      RAVI_LIVE_TEST_KEYSTORE: "1",
     } as Record<string, string>,
   });
   const find = async (name: string): Promise<Page> => {

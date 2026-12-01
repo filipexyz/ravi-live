@@ -14,7 +14,7 @@ interface Seen {
 }
 
 function rig(options: { key?: string | null; upstream?: (seen: Seen) => Response | Promise<Response> } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "ravi-voice-relay-"));
+  const dir = mkdtempSync(join(tmpdir(), "ravi-live-relay-"));
   writeFileSync(join(dir, "panel.html"), "<!doctype html><title>painel</title>");
   writeFileSync(join(dir, "app.js"), "console.log('oi')");
   const seen: Seen[] = [];

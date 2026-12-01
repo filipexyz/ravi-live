@@ -33,6 +33,8 @@ export type FailureCode =
   | "LIVE_REFUSED"
   /** The server opened the call but audio never connected. */
   | "MEDIA_FAILED"
+  /** Someone, or the server, ended the call while it was still opening. */
+  | "CALL_DROPPED"
   | "UNKNOWN";
 
 export interface Failure {
@@ -62,6 +64,8 @@ const CONTRACT_CODES: Record<string, FailureCode> = {
   VOICE_ENGINE_NOT_READY: "ENGINE_NOT_READY",
   VOICE_LIMIT_REACHED: "LIMIT_REACHED",
   VOICE_CALL_ACTIVE: "CALL_ACTIVE",
+  VOICE_CALL_ENDED: "CALL_DROPPED",
+  VOICE_CALL_NOT_FOUND: "CALL_DROPPED",
   VOICE_PROFILE_FORBIDDEN: "PROFILE_FORBIDDEN",
   VOICE_PROFILE_NOT_FOUND: "PROFILE_FORBIDDEN",
   VOICE_OVERRIDE_FORBIDDEN: "PROFILE_FORBIDDEN",
@@ -120,6 +124,8 @@ export function failureForEndReason(reason: string): FailureCode {
     case "connection_lost":
     case "stream_closed":
       return "SERVER_UNREACHABLE";
+    case "ended":
+      return "CALL_DROPPED";
     default:
       return "UNKNOWN";
   }
