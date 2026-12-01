@@ -24,6 +24,8 @@
     "web:build": "vite build --config vite.web.config.ts && DEMO_PAGE=settings vite build --config vite.web.config.ts && DEMO_PAGE=showcase vite build --config vite.web.config.ts",
     "dist": "electron-vite build && electron-builder --mac --config electron-builder.yml",
     "web:shots": "node tools/shots.mjs",
+    "icons": "node tools/icons.mjs",
+    "icons:check": "node tools/icons.mjs --check",
     "notices": "node tools/notices.mjs",
     "notices:check": "node tools/notices.mjs --check"
   },

@@ -1,0 +1,37 @@
+<!--
+  The app icon, on the macOS grid: an 824 x 824 tile with continuous corners, centred on a 1024
+  canvas, a soft shadow below it and nothing outside. Paper on ink, the dark panel's own pair.
+  A dark window is as dark as the tile, so the tile carries its own edge: a soft band of paper
+  just inside the outline, wide enough to be there still when the icon is shown at 64 or 32 px.
+
+  The mark is a squarer sibling of the menu-bar glyph of a call, not a copy of it: brackets of
+  16 by 16 units of 32 px where the glyph is 18 by 14 points, strokes of 2 units, and the same
+  idea between them, three bars about one mid-line. There is one drawing for every size, so it
+  is placed for 32 px, the size seen most: every edge of the brackets is on a 64 px line and
+  every edge of the bars on a 32 px line. At 32 px the whole mark is whole pixels. At 16 px the
+  brackets still are; the bars, half a pixel apart, run together into one block.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <path id="tile" d="M383.4 100L640.6 100C722.2 100 763 100 806.9 113.9C854.9 131.3 892.7 169.1 910.1 217.1C924 261 924 301.8 924 383.4L924 640.6C924 722.2 924 763 910.1 806.9C892.7 854.9 854.9 892.7 806.9 910.1C763 924 722.2 924 640.6 924L383.4 924C301.8 924 261 924 217.1 910.1C169.1 892.7 131.3 854.9 113.9 806.9C100 763 100 722.2 100 640.6L100 383.4C100 301.8 100 261 113.9 217.1C131.3 169.1 169.1 131.3 217.1 113.9C261 100 301.8 100 383.4 100Z"/>
+    <clipPath id="inside"><use href="#tile"/></clipPath>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="11"/></filter>
+    <linearGradient id="ink" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34353a"/>
+      <stop offset="1" stop-color="#1b1c1f"/>
+    </linearGradient>
+    <filter id="glow" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="8"/></filter>
+    <linearGradient id="edge" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f6f3ec" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#f6f3ec" stop-opacity="0.24"/>
+    </linearGradient>
+  </defs>
+  <use href="#tile" transform="translate(0 12)" fill="#000" opacity="0.34" filter="url(#soft)"/>
+  <use href="#tile" fill="url(#ink)"/>
+  <use href="#tile" fill="none" stroke="url(#edge)" stroke-width="16" filter="url(#glow)" clip-path="url(#inside)"/>
+  <g fill="#f6f3ec">
+    <path d="M256 256h128v64h-64v384h64v64H256z"/>
+    <path d="M768 256H640v64h64v384h-64v64h128z"/>
+    <path d="M384 448h64v128h-64zM480 352h64v320h-64zM576 416h64v192h-64z"/>
+  </g>
+</svg>

@@ -3,6 +3,8 @@
 appId: bot.ravi.live
 directories:
   output: release
+  # The app icon is build/icon.png (1024 x 1024). electron-builder finds it there by name and makes
+  # the .icns from it, so `mac.icon` is not set. It is drawn in design/icons: node tools/icons.mjs
   buildResources: build
 files:
   - out/**

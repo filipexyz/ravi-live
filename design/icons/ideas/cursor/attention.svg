@@ -1,0 +1,5 @@
+<!-- Cursor, a request waits: a solid block stands on the line, up against the cursor. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 22 18" fill="#000">
+  <path d="M2 7h10v10H2z"/>
+  <path d="M14 2h6v15h-6z"/>
+</svg>

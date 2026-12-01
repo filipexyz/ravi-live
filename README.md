@@ -45,6 +45,20 @@ npm run test:web                      # the settings window and the page that sh
 
 The end-to-end tests need a display; on Linux run them under `xvfb-run -a`.
 
+## The icons
+
+The app icon and the five menu-bar glyphs are drawn as SVG in `design/icons/`. The PNGs the app ships
+(`build/icon.png`, `resources/tray/`) are rendered from them and committed:
+
+```bash
+node tools/icons.mjs            # render the PNGs, and a preview sheet in shots/icons/
+node tools/icons.mjs --check    # that the PNGs on disk are the drawn set (the unit tests run it)
+```
+
+Each glyph is drawn once in points, for a 2x screen (`call.svg`), and once more with its brackets on
+whole pixels for a 1x screen (`call@1x.svg`). Which glyph the menu bar shows is decided by `trayGlyph`
+in `src/main/badge.ts`.
+
 ## How it is put together
 
 ```
@@ -58,4 +72,5 @@ src/preload/    the bridge between a window and the shell
 src/renderer/   the windows
 src/shared/     types and names both sides use
 tests/          unit, main-process and end-to-end tests
+design/icons/   the SVG sources of the app icon and of the menu-bar glyphs
 ```
