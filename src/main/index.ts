@@ -225,6 +225,7 @@ function state(): ShellState {
     micPermission: micPermission(),
     hotkeyActive,
     muteHotkeyActive,
+    callLive: callLive(badge),
     appVersion: app.getVersion(),
     platform: process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "win32" : "linux",
     dark: nativeTheme.shouldUseDarkColors,
@@ -459,7 +460,9 @@ function registerIpc(): void {
   });
 
   handle(IPC.askMicrophone, async (): Promise<MicPermission> => {
-    if (process.platform === "darwin" && systemPreferences.getMediaAccessStatus("microphone") === "not-determined") {
+    // "unknown" is the system not saying: asking is the only way to find out.
+    const status = micPermission();
+    if (process.platform === "darwin" && (status === "not-determined" || status === "unknown")) {
       await systemPreferences.askForMediaAccess("microphone");
       broadcast();
     }

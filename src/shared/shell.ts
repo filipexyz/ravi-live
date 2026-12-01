@@ -68,7 +68,10 @@ export interface ShellState {
   micPermission: MicPermission;
   /** False when another app holds the shortcut. */
   hotkeyActive: boolean;
+  /** The mute shortcut is held only during a call: false outside one is not a fault. */
   muteHotkeyActive: boolean;
+  /** There is a call to mute right now. With it, a mute shortcut that is not held is one another app has. */
+  callLive?: boolean;
   appVersion: string;
   platform: "darwin" | "linux" | "win32" | "web";
   /** The system's appearance right now. */
@@ -101,6 +104,11 @@ export interface ConnectionCheck {
   authorized: boolean;
   /** Sessions this key may call. */
   sessions: string[];
+  /** The server said its live voice is ready. Left out when it did not say. */
+  live?: boolean;
+  /** The server accepted the key and this Mac could not store it. Nothing was paired. */
+  keyNotSaved?: boolean;
+  /** The server's own code for what stopped the test. Never something that went wrong on this Mac. */
   detail?: string;
 }
 

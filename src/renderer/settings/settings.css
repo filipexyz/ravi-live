@@ -1,0 +1,633 @@
+/*
+ * The ordinary window: opaque, 560 x 660, the same three faces as the panel. Serif is what the
+ * app says to the person (titles, verdicts); mono is what the machine holds (addresses, keys,
+ * commands, the rows of a test); sans is labels and controls.
+ *
+ * One margin column of small-caps labels, one content column, hairlines between groups.
+ */
+body {
+  margin: 0;
+}
+
+.settings {
+  /* The shared names, pointed at the window's own values. */
+  --ink: var(--window-ink);
+  --ink-2: var(--window-ink-2);
+  --field: var(--window-field);
+  /* The window's own: its third ink (the shared one is under 4.5:1 on the light window), the
+     wash behind red text, the chosen segment, its wider margin column, the column of a sign. */
+  --ink-3: rgba(236, 234, 228, 0.62);
+  --stop-wash: rgba(255, 141, 126, 0.14);
+  --stop-edge: rgba(255, 141, 126, 0.42);
+  --chosen: rgba(236, 234, 228, 0.17);
+  --chosen-edge: rgba(236, 234, 228, 0.1);
+  --gutter: 96px;
+  --side: 28px;
+  --sign: 20px;
+  /* The shared label size is 10 px; nothing in this window goes under 11. */
+  --t-small: max(11px, var(--t-label));
+
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--window);
+  color: var(--ink);
+  font: 400 var(--t-answer) / 20px var(--sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+:root[data-theme="light"] .settings {
+  --ink-3: rgba(27, 26, 22, 0.66);
+  --stop-wash: rgba(179, 39, 30, 0.1);
+  --stop-edge: rgba(179, 39, 30, 0.4);
+  --chosen: #ffffff;
+  --chosen-edge: rgba(27, 26, 22, 0.16);
+}
+
+/* ---------------------------------------------------------------------------
+ * The top strip: the window is dragged by it, and the three parts are chosen in it.
+ * ------------------------------------------------------------------------- */
+.settings .strip {
+  flex: none;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--hair);
+  -webkit-app-region: drag;
+}
+.settings .tabs,
+.settings .segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--button);
+  -webkit-app-region: no-drag;
+}
+.settings .tab,
+.settings .segment-text {
+  display: block;
+  height: 24px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font: 500 var(--t-work) / 24px var(--sans);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.settings .tab:hover,
+.settings .segment:hover .segment-text {
+  color: var(--ink);
+}
+.settings .tab[aria-selected="true"],
+.settings .segment-input:checked + .segment-text {
+  background: var(--chosen);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 0.5px var(--chosen-edge),
+    0 1px 1.5px rgba(0, 0, 0, 0.12);
+}
+.settings .segment-input:focus-visible + .segment-text {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.settings .segment {
+  position: relative;
+}
+.settings .segment-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * The page under it. Only this scrolls, and only when a result is long.
+ * ------------------------------------------------------------------------- */
+.settings .content {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 20px var(--side) 22px;
+}
+/* The margins of the head and of the row after it fold into one: the larger wins. */
+.settings .head {
+  margin: 0 0 20px var(--gutter);
+}
+.settings .title {
+  font: 600 var(--t-title) / 31px var(--serif);
+  letter-spacing: -0.012em;
+}
+.settings .lead {
+  margin-top: 5px;
+  font: 400 var(--t-answer) / 19px var(--sans);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+/*
+ * A sign per outcome. Beside a sentence it hangs in the sentence's left padding, centred on the
+ * first line and out of the flow, so a label in the margin lines up with the words, not the sign.
+ */
+.settings .sign {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.settings .sign[data-sign="stopped"] {
+  color: var(--stop);
+}
+.settings .sign[data-sign="running"] {
+  fill: currentColor;
+  stroke: none;
+}
+.settings .sign.line-18,
+.settings .sign.line-20,
+.settings .sign.line-22 {
+  position: absolute;
+  left: 0;
+  top: 2px;
+}
+.settings .sign.line-20 {
+  top: 3px;
+}
+.settings .sign.line-22 {
+  top: 4px;
+}
+.settings .notice,
+.settings .check,
+.settings .verdict,
+.settings .warning,
+.settings .refusal {
+  position: relative;
+  padding-left: var(--sign);
+}
+
+.settings .notice {
+  margin: 0 0 14px var(--gutter);
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hair);
+  font: 500 var(--t-settled) / 20px var(--serif);
+  color: var(--stop);
+  text-wrap: pretty;
+}
+
+/* A row: its label in the margin, on the baseline of what it names. */
+.settings .row {
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  align-items: baseline;
+  margin-top: 16px;
+}
+.settings .row.tight {
+  margin-top: 5px;
+}
+.settings .row.apart {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hair);
+}
+.settings .row-label {
+  display: flex;
+  padding-right: 10px;
+  font: 600 var(--t-small) / 16px var(--sans);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.settings .row-number {
+  flex: none;
+  width: 18px;
+  font: 500 var(--t-work) / 16px var(--mono);
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+.settings .row-body {
+  min-width: 0;
+}
+.settings .steps {
+  margin-top: 20px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Text
+ * ------------------------------------------------------------------------- */
+.settings .hint,
+.settings .aside {
+  font: 400 var(--t-work) / 18px var(--sans);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.settings .hint.after {
+  margin-top: 6px;
+}
+.settings .saved {
+  font: 400 var(--t-work) / 20px var(--sans);
+  color: var(--ink-2);
+}
+.settings .saved[data-old="true"] {
+  color: var(--stop);
+}
+.settings .strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+/* A command inside a sentence is never broken across two lines. */
+.settings .code {
+  font: 500 var(--t-meta) / 1 var(--mono);
+  color: var(--ink);
+  white-space: nowrap;
+  user-select: text;
+}
+.settings .mono {
+  font: 400 var(--t-answer) / 20px var(--mono);
+  color: var(--ink-machine);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------
+ * Controls
+ * ------------------------------------------------------------------------- */
+.settings .field,
+.settings .select-box,
+.settings .recorder {
+  height: 32px;
+  border-radius: 7px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--hair-strong);
+}
+.settings .field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+}
+.settings .field.after {
+  margin-top: 6px;
+}
+.settings .field-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 var(--t-answer) / 32px var(--mono);
+  outline: none;
+  user-select: text;
+}
+.settings .field-input::placeholder {
+  font-family: var(--sans);
+  color: var(--ink-3);
+  opacity: 1;
+}
+.settings .field-note {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 500 var(--t-meta) / 16px var(--sans);
+  color: var(--ink-2);
+}
+
+.settings .command {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 7px 7px 7px 11px;
+  border-radius: 7px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.settings .command-text {
+  font: 400 var(--t-meta) / 17px var(--mono);
+  color: var(--ink);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.settings .command-prompt {
+  color: var(--ink-3);
+  user-select: none;
+}
+
+.settings .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--button);
+  color: var(--ink);
+  font: 500 var(--t-work) / 28px var(--sans);
+  white-space: nowrap;
+}
+.settings .button:hover {
+  background: var(--button-hover);
+}
+/* A button that is busy keeps the keyboard, so it is marked for assistive tech, not switched off. */
+.settings .button:disabled,
+.settings .button[aria-disabled="true"] {
+  background: var(--button);
+  color: var(--ink-2);
+}
+.settings .button.primary {
+  padding: 0 16px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+.settings .button.primary:hover {
+  background: var(--ink-2);
+}
+.settings .button.primary:disabled,
+.settings .button.primary[aria-disabled="true"] {
+  background: var(--button);
+  color: var(--ink-2);
+}
+/* Red words on a red wash: white on the shared red fill is under 4.5:1 in the dark theme. */
+.settings .button.danger {
+  background: var(--stop-wash);
+  color: var(--stop);
+}
+.settings .button.danger:hover {
+  box-shadow: inset 0 0 0 1px var(--stop-edge);
+}
+/* A slot as wide as its longest word, so the neighbours stay put when it changes. */
+.settings .button.slot {
+  min-width: 132px;
+}
+.settings .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 64px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: var(--button);
+  color: var(--ink);
+  font: 500 var(--t-meta) / 22px var(--sans);
+  white-space: nowrap;
+}
+.settings .chip:hover {
+  background: var(--button-hover);
+}
+/* The small cross that clears a shortcut. */
+.settings .clear {
+  display: grid;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: var(--ink-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.settings .clear:hover {
+  background: var(--button);
+  color: var(--ink);
+}
+.settings .actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.settings .actions.after {
+  margin-top: 10px;
+}
+.settings .gap {
+  flex: 1;
+}
+
+.settings .select {
+  position: relative;
+  display: block;
+}
+.settings .select-box {
+  appearance: none;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0 32px 0 11px;
+  border: 0;
+  color: var(--ink);
+  font: 400 var(--t-answer) / 32px var(--sans);
+  text-overflow: ellipsis;
+}
+.settings .select-arrow {
+  position: absolute;
+  right: 12px;
+  top: 13px;
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.settings .tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 400 var(--t-answer) / 20px var(--sans);
+}
+.settings .tick-box {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 4.5px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1.5px var(--ink-2);
+}
+.settings .tick-box:checked {
+  background: var(--ink);
+  box-shadow: none;
+}
+.settings .tick-box:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border: solid var(--on-ink);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+/* The sentence, not the box, sits on the label's baseline. */
+.settings .tick-text {
+  align-self: baseline;
+}
+
+/* Key caps. */
+.settings .keys {
+  display: inline-flex;
+  gap: 3px;
+  vertical-align: middle;
+}
+.settings .key {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--button);
+  box-shadow: inset 0 0 0 1px var(--hair-strong);
+  color: var(--ink);
+  font: 500 var(--t-work) / 22px var(--sans);
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------------------
+ * A test: mono rows for the facts, one serif sentence for the verdict.
+ * ------------------------------------------------------------------------- */
+.settings .result {
+  display: grid;
+  row-gap: 8px;
+}
+.settings .result:not(:empty) {
+  margin-top: 12px;
+  /* Brought into view when it lands, with the page's own margin under it. */
+  scroll-margin-bottom: 22px;
+}
+.settings .checks {
+  font: 400 var(--t-work) / 20px var(--mono);
+  color: var(--ink-machine);
+}
+.settings .check-more {
+  color: var(--ink-2);
+}
+/* A name is one piece: the list breaks between names, and inside one only when it is wider than the line. */
+.settings .check-name {
+  display: inline-block;
+  max-width: 100%;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.settings .cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-left: 7px;
+  vertical-align: -2px;
+  background: currentColor;
+}
+/* The verdict of a test that passed has no sign: it starts under the ticks of its rows. */
+.settings .verdict.plain {
+  padding-left: 0;
+}
+.settings .say {
+  font: 500 var(--t-ask) / 22px var(--serif);
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.settings .say.stopped {
+  color: var(--stop);
+}
+.settings .fix {
+  margin-top: 3px;
+  font: 400 var(--t-work) / 18px var(--sans);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.settings .detail {
+  margin-top: 4px;
+  font: 400 var(--t-meta) / 16px var(--mono);
+  color: var(--ink-2);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.settings .summon {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 400 var(--t-work) / 18px var(--sans);
+  color: var(--ink-2);
+}
+/* Under a verdict, after the gap every part of a result has. */
+.settings .summon.ruled {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+.settings .summon-text {
+  flex: 1;
+  min-width: 0;
+}
+.settings .warning,
+.settings .refusal {
+  margin-top: 5px;
+  font: 400 var(--t-work) / 18px var(--sans);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.settings .warning {
+  color: var(--stop);
+}
+
+/* ---------------------------------------------------------------------------
+ * Shortcuts
+ * ------------------------------------------------------------------------- */
+.settings .shortcut {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 184px 24px;
+  align-items: center;
+  column-gap: 6px;
+}
+.settings .shortcut.after {
+  margin-top: 8px;
+}
+.settings .recorder {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 5px;
+  font: 400 var(--t-work) / 20px var(--sans);
+}
+.settings .recorder-word {
+  padding-left: 6px;
+  color: var(--ink-2);
+}
+.settings .recorder-word.beside {
+  padding-left: 0;
+}
+/* What the recorders have to say, in two lines that are always there: nothing under them moves. */
+.settings .shortcut-notes {
+  min-height: 36px;
+  margin-top: 6px;
+}
+.settings .shortcut-notes > * {
+  margin-top: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Where the keyboard is: one ring for every box a person types or presses keys into.
+ * ------------------------------------------------------------------------- */
+.settings .field:focus-within,
+.settings .select-box:focus-visible,
+.settings .recorder:focus-visible,
+.settings .recorder[aria-pressed="true"] {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1.5px var(--ink),
+    0 0 0 3px var(--hair);
+}

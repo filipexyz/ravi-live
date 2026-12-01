@@ -32,7 +32,8 @@ export async function probeServer(
 
 /**
  * "Testar": the address answers, it is a Ravi server, the key is accepted, it may call at least
- * one session, and the server has the live voice ready. Stops at the first step that fails.
+ * one session, and the server has the live voice ready. Stops at the first step that fails. When
+ * the server does not say whether the live voice is ready, the test passes without `live`.
  *
  * The key is sent only after the address answered as a Ravi server, and never over plain http to
  * another machine unless the person said yes to that (`allowInsecure`).
@@ -72,6 +73,8 @@ export async function checkConnection(
       | undefined;
     // What is missing names the provider; the server's own `ravi voice engines check` shows it.
     if (live && live.ready !== true) return { ...result, code: "LIVE_NOT_READY" };
+    // Ready only on the server's word. A check that failed, or one that lists no live voice, says nothing.
+    if (live) result.live = true;
   }
   return { ...result, code: "OK" };
 }

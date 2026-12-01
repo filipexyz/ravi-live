@@ -239,7 +239,29 @@ describe("checking the connection", () => {
       authorized: true,
       serverVersion: "0.1.0",
       sessions: ["main", "casa"],
+      live: true,
     });
+  });
+
+  it("does not call the live voice ready when the server did not say so", async () => {
+    const quiet = {
+      // The check of the voice itself failed.
+      failed: () => failure(500, "INTERNAL"),
+      // It answered, and listed no live voice at all.
+      unlisted: () => Response.json({ checks: [{ engine: "push", ready: true, missing: [], notes: [] }] }),
+      malformed: () => Response.json({ checks: "nope" }),
+    };
+    for (const [name, engines] of Object.entries(quiet)) {
+      const { fetcher } = server({
+        "/api/v1/_meta/version": version,
+        "/api/v1/voice/targets/list": targets,
+        "/api/v1/voice/engines/check": engines,
+      });
+      const check = await checkConnection(fetcher, "http://127.0.0.1:4211", "rctx_ok");
+      // Still paired: the key and the sessions are facts. The voice is not one.
+      expect(check, name).toMatchObject({ code: "OK", authorized: true, sessions: ["main", "casa"] });
+      expect(check.live, name).toBeUndefined();
+    }
   });
 
   it("sends the key only as a bearer header", async () => {
@@ -342,6 +364,7 @@ describe("checking the connection", () => {
     });
     const check = await checkConnection(fetcher, "http://127.0.0.1:4211", "k");
     expect(check.code).toBe("LIVE_NOT_READY");
+    expect(check.live).not.toBe(true);
     expect(JSON.stringify(check)).not.toContain("VENDOR");
   });
 });

@@ -38,6 +38,7 @@ npm run typecheck
 npm run lint
 npm test                              # unit tests (the call, the reducer, the shell's relay and stores)
 npm run build && npm run test:e2e     # the built app against a fake gateway and a real WebRTC peer
+npm run test:web                      # the settings window in a real browser: what fits, what moves, where the keyboard is
 ```
 
 The end-to-end tests need a display; on Linux run them under `xvfb-run -a`.

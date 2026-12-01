@@ -37,13 +37,9 @@ export async function pairDevice(deps: PairingDeps, input: unknown): Promise<Con
   await deps.endOpenCalls();
   try {
     await deps.keys.save(url, secret);
-  } catch (error) {
-    return {
-      ...check,
-      code: "UNKNOWN",
-      authorized: false,
-      detail: error instanceof Error ? error.message : "KEY_NOT_SAVED",
-    };
+  } catch {
+    // Why this Mac could not keep it is not the server's word, so it does not travel as `detail`.
+    return { ...check, code: "UNKNOWN", authorized: false, keyNotSaved: true };
   }
   const current = deps.settings.get();
   const session = check.sessions.includes(current.session) ? current.session : (check.sessions[0] ?? "");

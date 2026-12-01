@@ -137,7 +137,10 @@ describe("pairing", () => {
   it("says so when the key could not be kept, and changes nothing", async () => {
     const built = rig({ saveFails: true });
     const check = await pairDevice(built.deps, { serverUrl: "http://127.0.0.1:4211", key: GOOD });
-    expect(check).toMatchObject({ code: "UNKNOWN", authorized: false, detail: "ENCRYPTION_UNAVAILABLE" });
+    expect(check).toMatchObject({ code: "UNKNOWN", authorized: false, keyNotSaved: true });
+    // Why it could not be kept is this Mac's business: it does not travel as the server's word.
+    expect(check.detail).toBeUndefined();
+    expect(JSON.stringify(check)).not.toContain("ENCRYPTION_UNAVAILABLE");
     expect(built.settings).toEqual(DEFAULT_SETTINGS);
   });
 });
