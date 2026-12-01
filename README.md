@@ -5,8 +5,8 @@ Talk to a Ravi session from the Mac, in real time. A menu-bar app with a small f
 
 The voice is only a mouth and ears. When you ask for real work, the voice hands it to the Ravi session
 behind it, which works with its own tools and reports back. The panel keeps the two apart: the conversation
-happening now, and the work happening behind it. Approvals are always a click on the exact request, never a
-spoken yes. Hanging up never cancels work that is already running.
+happening now, and the work happening behind it. Approvals are always a deliberate hold on the exact
+request, read to its end, never a spoken yes. Hanging up never cancels work that is already running.
 
 ## What it needs
 
@@ -31,7 +31,11 @@ npm run build      # out/
 npm start          # the built app
 npm run web:dev    # the windows in a browser, on scripted calls; /showcase.html is the page that shows the app
 npm run web:build  # dist-web/: each page as one self-contained file (showcase.html is the one to publish)
+npm run dist       # on a Mac: release/mac-arm64/Ravi Live.app, signed ad hoc
 ```
+
+The app bundles three typefaces and a few libraries. Their licences ship in
+`resources/THIRD-PARTY-NOTICES.txt`; after changing a bundled dependency, run `npm run notices`.
 
 ## Check it
 
