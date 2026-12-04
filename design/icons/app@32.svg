@@ -1,11 +1,18 @@
 <!--
   app.svg for 32 px: the same tile and the same mark, with every straight edge on a whole pixel.
+  It is the icon of 16 points on a 2x screen, and the smallest picture the .icns holds.
 
   The mark is the big drawing's, which was placed for this size. The tile is not: the macOS grid
   puts it from 3.125 to 28.875 px, an eighth of a pixel of blur on each side, so here it runs
   from 3 to 29. Its edge is one whole pixel of ink lit with paper, where the big drawing has a
   soft band half a pixel wide: the tile drawn once lit, and once more in ink a pixel smaller.
   There is no shadow. At this size it is a third of a pixel, and only softens the lower edge.
+
+  There is no drawing for 16 px, and this one is not in the .icns a second time as the icon of
+  32 points on a 1x screen. With those two pictures in the file, macOS 27.2 drew the icon at 16
+  and 32 px on a 1x screen shrunk inside a light grey plate. Without them it makes the 2x
+  pictures smaller itself: at 32 px the bars stand apart, and at 16 px, which it makes of this
+  picture, the middle bar comes out grey and soft.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
   <defs>

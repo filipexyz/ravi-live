@@ -8,12 +8,15 @@
   16 by 16 units of 32 px where the glyph is 18 by 14 points, strokes of 2 units, and the same
   idea between them, three bars about one mid-line. It is placed for 32 px, the size seen most:
   every edge of the brackets is on a 64 px line and every edge of the bars on a 32 px line, so
-  from 32 px up the whole mark is whole pixels. At 16 px the brackets still are; the bars, half
-  a pixel apart, run together into one block.
+  from 32 px up the whole mark is whole pixels.
 
-  So this is the drawing for 64 px and up. The two sizes below have drawings of their own, on
-  whole pixels: app@16.svg for the sake of the bars, app@32.svg for the sake of the tile, whose
-  edge and shadow are less than a pixel there.
+  So this is the drawing for 64 px and up. 32 px has a drawing of its own on whole pixels,
+  app@32.svg, for the sake of the tile, whose edge and shadow are less than a pixel there.
+
+  Nothing smaller is drawn. The .icns once held a picture of 16 px, and one of 32 px for a 1x
+  screen: with them in the file, macOS 27.2 drew the icon at those two sizes shrunk inside a
+  light grey plate. Without them it makes the 2x pictures smaller itself: at 32 px the bars
+  stand apart, and at 16 px the middle one comes out grey and soft.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>

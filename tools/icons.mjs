@@ -25,19 +25,28 @@
  * would weigh as much as the bars between them, and their arms would be stubs.
  *
  * The app icon is drawn on a canvas of 1024: `app.svg`. It is written twice: build/icon.png, that
- * one picture, and build/icon.icns, the file macOS reads the icon from, which holds it at seven
- * sizes. Each size is drawn from the SVG at that many pixels, never made smaller from another
- * picture. At 16 and 32 px a line of the big drawing can be less than a pixel wide, so those two
- * have drawings of their own on whole pixels: `app@16.svg` and `app@32.svg`. The .icns is written
- * here, not at packaging: electron-builder copies an icon.icns as it is, and would otherwise
- * convert the PNG on each Mac that builds the app.
+ * one picture, and build/icon.icns, the file macOS reads the icon from, which holds it at six
+ * sizes, from 32 to 1024 px. Each size is drawn from the SVG at that many pixels, never made
+ * smaller from another picture. At 32 px the edge and the shadow of the big drawing's tile are less
+ * than a pixel wide, so that size has a drawing of its own on whole pixels: `app@32.svg`. The .icns
+ * is written here, not at packaging: electron-builder copies an icon.icns as it is, and would
+ * otherwise convert the PNG on each Mac that builds the app.
+ *
+ * The .icns holds no picture of 16 or 32 px for a 1x screen (ic04 and ic05), though it once did.
+ * With the two in the file, macOS 27.2 drew the icon at 16 and 32 px on a 1x screen shrunk inside
+ * a light grey plate: at 32 px the three bars were one blur, at 16 only the brackets could be read.
+ * Stored as PNG instead, under icp4 and icp5, they left the plate there with red and green noise
+ * in it. With neither size in the file it draws the tile as it is, making the 2x pictures smaller
+ * itself: at 32 px the bars stand apart, at 16 px the middle one comes out grey and soft. That is
+ * what macOS 27.2 did; no other version was tried. The check refuses a file that holds either
+ * picture, under any of the four types.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
-import { fromArgb, ICNS_SET, readIcns, toArgb, writeIcns } from "./icns.mjs";
+import { ICNS_SET, readIcns, typeName, writeIcns } from "./icns.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sources = join(root, "design", "icons");
@@ -150,15 +159,15 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 // the pixel grid, the same drawing at 1x and at 2x, and a drawing no other glyph has. The app icon:
 // a clear border, its tile on the macOS grid, and the mark whole, every stroke of it.
 //
-// The .icns: the file whole, every picture of the set and no other, in order. Each picture: the
-// size its type promises, and everything asked of the app icon. Then what no picture shows on its
-// own: the 1024 one is icon.png pixel for pixel, two of one size are one picture, and each smaller
-// one is the 1024 one made smaller. All but the 16 px one, which is another drawing of the mark
-// and is held to the same paper.
+// The .icns: the file whole, every picture of the set and no other, in order, and least of all a
+// picture of 16 or 32 px for a 1x screen. Each picture: the size its type promises, and everything
+// asked of the app icon. Then what no picture shows on its own: the 1024 one is icon.png pixel for
+// pixel, two of one size are one picture, and each smaller one is the 1024 one made smaller.
 //
 // All of that is what a picture must be whoever drew it, and a wrong picture can still pass it: a
 // tile of another ink, the mark a pixel lower. So the last thing asked is the record of the
-// rendering: no drawing has changed since, and every picture is the one that was made from it.
+// rendering: no drawing has changed since, every picture is the one that was made from it, and
+// the record holds no picture but these.
 
 /**
  * The checksum that closes every chunk of a PNG. node:zlib has one, but only from Node 22.2, and
@@ -203,7 +212,8 @@ function chunkName(bytes) {
  * damaged file can often still be had, and one program shows what the next will not open. So every
  * chunk lies whole inside the file and matches its checksum; the header comes first and the end
  * last, with nothing after it; and between them there is the picture and nothing else, least of
- * all a chunk that tells a reader to show other colours (a gamma, a colour profile).
+ * all a chunk that tells a reader to show other colours (a gamma, a colour profile). Nor is the
+ * picture interlaced: its rows would come in passes, which this does not put together.
  */
 function readPng(buffer) {
   if (buffer.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw new Error("not a PNG");
@@ -229,7 +239,8 @@ function readPng(buffer) {
   if (packing || filtering) throw new Error("its header names a way of packing that PNG does not have");
   const width = first.body.readUInt32BE(0);
   const height = first.body.readUInt32BE(4);
-  if (depth !== 8 || colour !== 6 || interlace) return { width, height, pixels: null };
+  if (depth !== 8 || colour !== 6) return { width, height, pixels: null };
+  if (interlace) throw new Error("its header says it is interlaced, which no picture drawn here is");
   const other = data.find(({ type }) => type !== "IDAT");
   if (other) {
     throw new Error(`it holds a ${other.type} chunk, where a picture drawn here is its header, its pixels and its end`);
@@ -323,13 +334,11 @@ const PAPER = 200;
 /** The strokes of the mark: a bracket, three bars, a bracket. */
 const STROKES = 5;
 /**
- * The big drawing lays its mark on a grid of 32 to a side. At a size that many pixels fit into,
- * every stroke is whole pixels, and a picture of that size is the 1024 one made smaller whichever
- * drawing it came from. At 16 px it cannot be: there the mark is drawn again, stroke by stroke.
- */
-const MARK_GRID = 32;
-/**
- * How far such a picture may be from the 1024 one made smaller, in any channel of any pixel.
+ * How far a smaller picture may be from the 1024 one made smaller, in any channel of any pixel.
+ *
+ * The big drawing lays its mark on a grid of 32 to a side, and no picture is smaller than 32 px.
+ * So every stroke is whole pixels at every size, and a picture is the 1024 one made smaller
+ * whichever drawing it came from.
  *
  * Where the outline of the tile runs they differ by up to 58: the renderer does not draw a curve
  * quite the same at each size, and the 32 px drawing has an edge of its own and no shadow. The
@@ -406,9 +415,8 @@ const sameColour = (pixels, one, two) => [0, 1, 2].every((channel) => pixels[one
  * The mark is five strokes of paper on the ink, each clear of the others: a square bracket, three
  * bars and a bracket. The brackets mirror each other and open towards the bars. The bars are whole,
  * stand about the mid-line of the brackets and stay inside them; the first is the shortest and
- * the second the tallest. It is all of one paper, on whole pixels: made smaller from the big
- * drawing, the 16 px picture has its bars half a pixel apart, greys where two meet, and one
- * block where there were three bars.
+ * the second the tallest. It is all of one paper, on whole pixels: a stroke that lies off them
+ * shows as a grey along its side.
  */
 function markFault({ pixels, width, alpha }, tile) {
   // Along its outline the tile is lit, as light as 100 at the top. Clear of that, a tone between
@@ -558,18 +566,9 @@ function parting(one, two) {
 }
 
 /** One picture of the .icns, read: its pixels, or in `wrong` what is the matter with it on its own. */
-function readPicture({ size, argb }, body) {
-  let read;
-  if (argb) {
-    try {
-      read = { pixels: fromArgb(body, size) };
-    } catch (error) {
-      return { wrong: `is not a ${size} x ${size} ARGB picture: ${error.message}` };
-    }
-  } else {
-    read = sized(body, size, size);
-    if (read.wrong) return read;
-  }
+function readPicture(size, body) {
+  const read = sized(body, size, size);
+  if (read.wrong) return read;
   const wrong = appFault(picture(read.pixels, size, size));
   return wrong ? { wrong } : read;
 }
@@ -585,24 +584,46 @@ function seen(pixels) {
   return out;
 }
 
-/** A picture of `size` pixels a side, made `times` smaller: each pixel the mean of the block it stands for. */
-function smaller(whole, size, times) {
-  const side = size / times;
+/** What a picture that was read puts on the screen, worked out once however often it is asked for. */
+function shown(read) {
+  read.seen ??= seen(read.pixels);
+  return read.seen;
+}
+
+/** A picture of `size` pixels a side, made half as large: each pixel the mean of the four it stands for. */
+function halved(whole, size) {
+  const side = size / 2;
+  const row = size * 4;
   const out = new Float32Array(side * side * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const to = (Math.floor(y / times) * side + Math.floor(x / times)) * 4;
-      for (let channel = 0; channel < 4; channel++) out[to + channel] += whole[(y * size + x) * 4 + channel];
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      for (let channel = 0; channel < 4; channel++) {
+        const from = (y * size + x) * 8 + channel;
+        const four = whole[from] + whole[from + 4] + whole[from + row] + whole[from + row + 4];
+        out[(y * side + x) * 4 + channel] = four / 4;
+      }
     }
   }
-  return out.map((sum) => sum / times ** 2);
+  return out;
+}
+
+/**
+ * The 1024 picture made smaller, at every size down to `least`: a half at a time, each size from
+ * the one twice as large. The mean of means is the same mean, and there is far less to add up
+ * than in making each size from the 1024 one.
+ */
+function madeSmaller(whole, least) {
+  const made = new Map([[APP_SIZE, whole]]);
+  for (let size = APP_SIZE / 2; size >= least; size /= 2) made.set(size, halved(made.get(size * 2), size * 2));
+  return made;
 }
 
 /**
  * Where two pictures of one size are further apart in a channel than `slack` allows at that pixel;
- * null when they nowhere are.
+ * null when they nowhere are, as a picture is from itself.
  */
 function apart(one, two, size, slack = () => 0) {
+  if (one === two) return null;
   for (let at = 0; at < one.length; at++) {
     const x = (at >> 2) % size;
     const y = Math.floor((at >> 2) / size);
@@ -623,17 +644,30 @@ function drawingSlack(size) {
   return (x, y) => (near[x] || near[y] ? SAME_OUTLINE : SAME_DRAWING);
 }
 
-/** The colour of the paper in a picture that shows the mark. */
-function paperOf(pixels) {
-  for (let at = 0; at < pixels.length; at += 4) {
-    if (pixels[at + 3] === 255 && tone(pixels, at) >= PAPER) return rgb(pixels, at);
-  }
-  return "none";
-}
+/**
+ * What macOS 27.2 did at 16 and 32 px on a 1x screen with pictures of those sizes in the file, as
+ * the check says it: the first with ic04 and ic05, packed as ARGB, the second with icp4 and icp5,
+ * as PNG.
+ */
+const SHRUNK = "drew the icon shrunk on a grey plate there";
+const NOISE = "drew a grey plate there with red and green noise in it";
+
+/**
+ * The types under which an .icns holds a picture of 16 or 32 px for a 1x screen: the size of each,
+ * and what was seen with it and its pair in the file. The check says that of each, where of any
+ * other entry outside the set it says only that it is not one of the set.
+ */
+const PLATED = new Map([
+  ["ic04", { size: 16, drew: SHRUNK }],
+  ["ic05", { size: 32, drew: SHRUNK }],
+  ["icp4", { size: 16, drew: NOISE }],
+  ["icp5", { size: 32, drew: NOISE }],
+]);
 
 /**
  * What is wrong with the .icns, a line for each thing; nothing when it is the drawn set. `icon` is
- * icon.png, read. `unrecorded` says of one picture's bytes that they are not the rendered ones, or null.
+ * icon.png, read, and the file it was read from. `unrecorded` says of one picture's bytes that
+ * they are not the rendered ones, or null.
  */
 function icnsFaults(file, icon, unrecorded) {
   let bytes;
@@ -653,42 +687,52 @@ function icnsFaults(file, icon, unrecorded) {
   const found = entries.map(({ type }) => type);
   for (const type of wanted) if (!found.includes(type)) faults.push(`has no ${type}`);
   for (const [index, type] of found.entries()) {
-    if (!wanted.includes(type)) faults.push(`holds ${type}, which is not one of the set`);
+    const plated = PLATED.get(type);
+    if (plated) {
+      faults.push(
+        `holds ${type}, a ${plated.size} px picture for a 1x screen: with such pictures in the file, macOS 27.2 ${plated.drew}`,
+      );
+    } else if (!wanted.includes(type)) faults.push(`holds ${typeName(type)}, which is not one of the set`);
     else if (found.indexOf(type) !== index) faults.push(`holds ${type} twice`);
   }
   // macOS finds an entry by its type wherever it is. But another order is not the file this tool writes.
   const moved = faults.length ? -1 : wanted.findIndex((type, index) => found[index] !== type);
   if (moved >= 0) faults.push(`holds ${found[moved]} where ${wanted[moved]} goes`);
 
+  // The same bytes are the same picture, and are read once. The files hold some more than once:
+  // the 1024 picture is icon.png itself, and two sizes are in the .icns twice.
+  const known = icon.bytes ? [{ size: APP_SIZE, bytes: icon.bytes, read: icon }] : [];
   const sound = new Map();
   for (const one of ICNS_SET) {
     const entry = entries.find(({ type }) => type === one.type);
     if (!entry) continue;
-    const read = readPicture(one, entry.body);
-    const wrong = read.wrong ?? unrecorded(one, entry.body);
+    let same = known.find(({ size, bytes }) => size === one.size && bytes.equals(entry.body));
+    if (!same) {
+      same = { size: one.size, bytes: entry.body, read: readPicture(one.size, entry.body) };
+      known.push(same);
+    }
+    const wrong = same.read.wrong ?? unrecorded(one, entry.body);
     if (wrong) faults.push(`${one.type} ${wrong}`);
-    if (!read.wrong) sound.set(one.type, seen(read.pixels));
+    if (!same.read.wrong) sound.set(one.type, shown(same.read));
   }
 
   // What no picture shows on its own.
   const full = ICNS_SET.find(({ size }) => size === APP_SIZE).type;
   const whole = sound.get(full);
   if (whole && icon.pixels) {
-    const at = apart(whole, seen(icon.pixels), APP_SIZE);
+    const at = apart(whole, shown(icon), APP_SIZE);
     if (at) faults.push(`${full} is not the picture of ${basename(icon.file)}: they part at ${at}`);
   }
+  const made = whole && madeSmaller(whole, Math.min(...ICNS_SET.map(({ size }) => size)));
   for (const { type, size } of ICNS_SET) {
     if (!sound.has(type) || type === full) continue;
     const first = ICNS_SET.find((other) => other.size === size && sound.has(other.type)).type;
     if (first !== type) {
       const at = apart(sound.get(type), sound.get(first), size);
       if (at) faults.push(`${type} is not the picture of ${first}: they part at ${at}`);
-    } else if (whole && size % MARK_GRID === 0) {
-      const at = apart(sound.get(type), smaller(whole, APP_SIZE, APP_SIZE / size), size, drawingSlack(size));
+    } else if (made) {
+      const at = apart(sound.get(type), made.get(size), size, drawingSlack(size));
       if (at) faults.push(`${type} is not the drawing of ${full} made smaller: they part at ${at}`);
-    } else if (whole && paperOf(sound.get(type)) !== paperOf(whole)) {
-      // Drawn again for its size, it shows the mark, or it would not be sound. What is left to share is the paper.
-      faults.push(`${type} has paper of ${paperOf(sound.get(type))}, where ${full} has ${paperOf(whole)}`);
     }
   }
   return faults;
@@ -704,9 +748,16 @@ function readRecord() {
   }
 }
 
-function check(base = root) {
+/**
+ * The check of the pictures laid out under `base`. `ok` is whether they are the drawn set, and
+ * `said` what the command prints of them: each thing that is wrong on a line of its own, or the
+ * one line that nothing is. Nothing is printed here: the tests import this and run it in their
+ * own process, which is far quicker than starting the command for every broken copy.
+ */
+export function report(base = root) {
   const all = targets(base);
   const name = (target) => relative(base, target.file);
+  const icns = relative(base, icnsFile(base));
   const problems = [];
   // The record first: a drawing that has changed since is the thing to know, whatever its pictures show.
   const record = readRecord();
@@ -721,6 +772,12 @@ function check(base = root) {
     else if (then !== sha256(readFileSync(join(root, source)))) {
       problems.push(`${source} has changed since its pictures were rendered`);
     }
+  }
+  // The pictures there were then, too. A record that holds one more than is rendered now was not
+  // written by rendering this set: a picture was cut out of the .icns by hand, say.
+  const rendered = new Set([...all.map(name), ...ICNS_SET.map(({ type }) => `${icns} ${type}`)]);
+  for (const key of record.wrong ? [] : Object.keys(record.pictures)) {
+    if (!rendered.has(key)) problems.push(`${short(recordFile)} records ${key}, and no such picture is rendered`);
   }
   // Said of a picture only when nothing else is: whatever else is wrong with it says more.
   const unrecorded = (key, bytes, source) =>
@@ -746,18 +803,26 @@ function check(base = root) {
     if (twin) problems.push(`${name(target)} is the same picture as ${basename(twin.file)}`);
   }
   const icon = all.find((target) => !target.template);
-  const icns = relative(base, icnsFile(base));
   const entry = ({ type, size }, body) => unrecorded(`${icns} ${type}`, body, appDrawing(size).source);
-  for (const fault of icnsFaults(icnsFile(base), { file: icon.file, pixels: icon.read.pixels }, entry)) {
+  for (const fault of icnsFaults(icnsFile(base), { ...icon.read, file: icon.file }, entry)) {
     problems.push(`${icns} ${fault}`);
   }
   if (problems.length) {
-    for (const problem of problems) console.error(problem);
-    console.error(`\n${problems.length} icon(s) to fix. The sources are in design/icons: node tools/icons.mjs`);
-    process.exitCode = 1;
-    return;
+    const count = `${problems.length} icon(s) to fix. The sources are in design/icons: node tools/icons.mjs`;
+    return { ok: false, said: [...problems, "", count].join("\n") };
   }
-  console.log(`${all.length} icons checked, and the ${ICNS_SET.length} pictures of ${basename(icnsFile(base))}`);
+  const count = `${all.length} icons checked, and the ${ICNS_SET.length} pictures of ${basename(icnsFile(base))}`;
+  return { ok: true, said: count };
+}
+
+/** The check as the command runs it: what it found, on the stream that fits, and the status to end with. */
+function check(base) {
+  const { ok, said } = report(base);
+  if (ok) console.log(said);
+  else {
+    console.error(said);
+    process.exitCode = 1;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -784,17 +849,17 @@ async function rasterize(browser, source, { width, height, scale }) {
 
 /**
  * build/icon.icns. Each size is drawn once and the entries of that size share the picture; the
- * 1024 one is icon.png itself, as it was just written. The bytes of a PNG go in as they are.
+ * 1024 one is icon.png itself, as it was just written. The bytes of each PNG go in as they are.
  */
 async function renderIcns(browser) {
   const drawn = new Map([[APP_SIZE, readFileSync(join(root, "build", "icon.png"))]]);
   const entries = [];
-  for (const { type, size, argb } of ICNS_SET) {
+  for (const { type, size } of ICNS_SET) {
     if (!drawn.has(size)) {
       const drawing = appDrawing(size);
       drawn.set(size, await rasterize(browser, drawing.source, drawing));
     }
-    entries.push({ type, body: argb ? toArgb(readPng(drawn.get(size)).pixels) : drawn.get(size) });
+    entries.push({ type, body: drawn.get(size) });
   }
   writeFileSync(icnsFile(), writeIcns(entries));
   const sizes = [...drawn.keys()].sort((one, two) => one - two);
@@ -916,13 +981,13 @@ async function sheet(browser) {
   }
   const icon = dataUrl("image/png", readFileSync(join(root, "build", "icon.png")));
   // The small sizes are the pictures of the .icns themselves, read the way the check reads them.
-  const small = [256, 128, 64, 32, 16];
+  const small = [256, 128, 64, 32];
   const entries = readIcns(readFileSync(icnsFile()));
   const pictures = {};
   for (const size of small) {
-    const { type, argb } = ICNS_SET.find((one) => one.size === size);
+    const { type } = ICNS_SET.find((one) => one.size === size);
     const { body } = entries.find((entry) => entry.type === type);
-    pictures[size] = (argb ? fromArgb(body, size) : readPng(body).pixels).toString("base64");
+    pictures[size] = readPng(body).pixels.toString("base64");
   }
   const ground = (theme) => `
     <div class="ground ${theme}">
@@ -930,7 +995,6 @@ async function sheet(browser) {
       <div class="sizes">
         ${small.map((size) => `<figure><canvas data-size="${size}"></canvas><figcaption>${size}</figcaption></figure>`).join("")}
         <figure><canvas data-size="32" data-times="4"></canvas><figcaption>32, 4 times</figcaption></figure>
-        <figure><canvas data-size="16" data-times="8"></canvas><figcaption>16, 8 times</figcaption></figure>
       </div>
     </div>`;
   // Painted pixel for pixel, and enlarged by whole pixels: nothing here is left to how a browser
@@ -985,24 +1049,40 @@ async function ideas(browser) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The command.
 
-const args = process.argv.slice(2);
-if (args.includes("--check")) {
-  const elsewhere = args[args.indexOf("--check") + 1];
-  check(elsewhere ? resolve(elsewhere) : root);
-} else {
-  // Loaded here so that the check never needs Playwright.
-  const { chromium } = await import("@playwright/test");
-  const browser = await chromium.launch();
+/**
+ * Whether Node was started with this file, and not with a program that imports it, as the tests
+ * do for the check. Both paths are followed to the file itself: a temporary folder on a Mac is
+ * reached through a link. Started with no file at all, Node is not running this one.
+ */
+function startedHere() {
   try {
-    if (args.includes("--ideas")) {
-      await ideas(browser);
-    } else {
-      await render(browser);
-      await sheet(browser);
-      check();
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (startedHere()) {
+  const args = process.argv.slice(2);
+  if (args.includes("--check")) {
+    const elsewhere = args[args.indexOf("--check") + 1];
+    check(elsewhere ? resolve(elsewhere) : root);
+  } else {
+    // Loaded here so that the check never needs Playwright.
+    const { chromium } = await import("@playwright/test");
+    const browser = await chromium.launch();
+    try {
+      if (args.includes("--ideas")) {
+        await ideas(browser);
+      } else {
+        await render(browser);
+        await sheet(browser);
+        check();
+      }
+    } finally {
+      await browser.close();
     }
-  } finally {
-    await browser.close();
   }
 }

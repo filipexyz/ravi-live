@@ -8,6 +8,11 @@ directories:
   # it by name and copies it as it is, so `mac.icon` is not set. From icon.png alone it would convert,
   # with a CommonJS script in its cache, and that script dies on `require` wherever a package.json
   # above the cache says "type": "module": in a home folder, or in this project.
+  #
+  # The committed file also leaves out two pictures that the converter writes: 16 and 32 px for a 1x
+  # screen (ic04, ic05). With them in the file, macOS 27.2 drew the icon at those sizes shrunk inside
+  # a light grey plate. Without them it makes the 2x pictures smaller itself: at 32 px the bars of
+  # the mark stand apart, and at 16 px the middle one comes out grey and soft.
   buildResources: build
 files:
   - out/**

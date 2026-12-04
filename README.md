@@ -78,10 +78,17 @@ Each glyph is drawn once in points, for a 2x screen (`call.svg`), and once more 
 whole pixels for a 1x screen (`call@1x.svg`). Which glyph the menu bar shows is decided by `trayGlyph`
 in `src/main/badge.ts`.
 
-The app icon is drawn on a canvas of 1024 (`app.svg`), and once more for each of the two sizes where
-that drawing blurs: `app@16.svg` and `app@32.svg`. The `.icns` holds it at seven sizes, each rendered
+The app icon is drawn on a canvas of 1024 (`app.svg`), and once more for 32 px, where the edge of that
+drawing's tile blurs (`app@32.svg`). The `.icns` holds it at six sizes, from 32 to 1024 px, each rendered
 from its drawing at that many pixels. It is written here and committed so that packaging converts
 nothing: electron-builder copies the `icon.icns` it finds in `build/` as it is.
+
+The `.icns` holds no picture of 16 or 32 px for a 1x screen (the entries `ic04` and `ic05`), and the
+check refuses a file that does. With them in the file, macOS 27.2 drew the icon at those two sizes on a
+1x screen shrunk inside a light grey plate: at 32 px the three bars were one blur, at 16 px only the
+brackets could be read. Without them it draws the tile as it is and makes the 2x pictures smaller
+itself: at 32 px the bars stand apart, and at 16 px the middle one comes out grey and soft. No other
+version of macOS was tried.
 
 ## How it is put together
 

@@ -1,8 +1,7 @@
 {
   "drawings": {
-    "design/icons/app.svg": "790fd927a76b1243b237e7a47a3d30b2147d04fe6868969ae57aba69f3c9c762",
-    "design/icons/app@16.svg": "ef9528b543c5a0f00568006c23978bf0ce2434a5f840211b0372b49117d6b8e0",
-    "design/icons/app@32.svg": "513a2010b309b710f4597b256d7b176829f8af8fc575c4fcf09f255586cd0ee9",
+    "design/icons/app.svg": "c70c1f9da60eff0b85904161c4e12ba8ae2015b13814ac1be023df1a8a7e8c4b",
+    "design/icons/app@32.svg": "57b2f0de198b2138e12626693493a9ceff4b1a6387391fd5392d887d0498317d",
     "design/icons/tray/attention.svg": "116b624db9faa26fdab3d6512099de943162348ca1778805a6a61e139b331285",
     "design/icons/tray/attention@1x.svg": "180071308a18e17000c33d68bf080e1c2bc9f3581f3c8cac29c6449ba249a608",
     "design/icons/tray/call.svg": "8ec1fcbb1fe70adb8429c07f08aa9846baea515733fa68e001fd83675fdba8ae",
@@ -26,8 +25,6 @@
     "resources/tray/linkTemplate.png": "2fba4ef637cd90cd3103b57a428f51279e98985f9fd7c27fe4a73aef3bd72e2c",
     "resources/tray/linkTemplate@2x.png": "3397ff3fb149044163ca66927a7099e9d02ffc7761775ac5c1ebee202bfe0839",
     "build/icon.png": "36f6c895efebff858edccca7623066aec2754253fe4da025c754413959f24066",
-    "build/icon.icns ic04": "92e031c0c834e36c8293158359f3136cfa628dd59507a571423ae9a111e033d8",
-    "build/icon.icns ic05": "16bf541bed05c6b3f17fdf37de33e1a02fb5d40668444bb1a6eb452539f9fb86",
     "build/icon.icns ic07": "7ba9bc403a2f3563101076f92e6d53edd7ab73546d4a44bf85e6994c6ce0a145",
     "build/icon.icns ic08": "bac396bab4ad3d0fb6797edaaeee3be8af0319bcc3528eb6cf06ca347ed22d64",
     "build/icon.icns ic09": "f1eaa74f5258a6d36c303a8a241072acce40e49326f596c97b3b335736e6fd1d",
