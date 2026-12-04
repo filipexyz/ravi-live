@@ -81,6 +81,8 @@ const ptCall = {
   "notice.APPROVAL_CHANGED": "O pedido mudou. Leia de novo antes de responder.",
   "notice.APPROVAL_FORBIDDEN": "Este Mac não pode responder a esse pedido.",
   "notice.APPROVAL_FAILED": "A resposta não chegou ao Ravi. Tente de novo.",
+  "notice.APPROVAL_UNCONFIRMED":
+    "A resposta foi enviada, mas a confirmação não chegou. Se o pedido ainda vale, responda de novo.",
   "notice.LIMIT_TIME": "Faltam {time} para o limite da chamada.",
   "notice.LIMIT_COST": "A chamada está perto do limite de {limit}.",
   "notice.STREAM_DOWN": "Sem notícias da sessão. A conversa segue; o painel pode estar atrasado.",
@@ -165,6 +167,7 @@ const ptCall = {
   "budget.leftTitle": "Tempo até o limite. A chamada corta sozinha aos {minutes} min.",
   "budget.clockTitle": "Tempo de chamada",
   "budget.costTitle": "Gasto estimado desta chamada. Ela corta sozinha ao chegar em {limit}.",
+  "budget.costTitlePlain": "Gasto estimado desta chamada.",
   "budget.costOf": "{cost} de {limit}",
   "fold.title": "Recolher. {keys} oculta o painel; a chamada continua.",
   "fold.titleNoKey": "Recolher. A chamada continua.",
@@ -185,6 +188,7 @@ const ptCall = {
   "device.changeMic": "Trocar de microfone",
   "device.changeOutput": "Trocar de saída",
   "session.free": "livre",
+  "session.noNews": "sem notícias",
   "session.waiting": "espera você",
   "strip.mic": "Seu microfone nos últimos 30 segundos: {state}",
   "strip.output": "A voz do Ravi nos últimos 30 segundos: {state}",
@@ -231,6 +235,8 @@ const ptCall = {
 
   // A request for permission, and a limit getting close.
   "approval.asks": "pede permissão",
+  "approval.from": "a pedido do agente {agent}",
+  "approval.notCounted": "Não contou: o painel tinha acabado de mudar. Segure Aprovar de novo.",
   "approval.read": "Leia o pedido.",
   "approval.hold": "Segure Aprovar para confirmar. Voz e teclado não aprovam; dizer não nega.",
   "approval.holding": "Segure…",
@@ -277,8 +283,18 @@ const ptCall = {
   "end.workNoteUnknown": "Era isto que a sessão fazia quando a chamada caiu. Ligue de novo e pergunte como ficou.",
   "end.waitsForYou": "fim da chamada. A sessão {session} estava esperando a sua permissão",
   "end.askNote":
-    "Este pedido ficou sem resposta. Ligue de novo: se ele ainda estiver aberto, aparece aqui para você responder.",
+    "Este pedido ficou sem resposta. Daqui não dá mais para responder: ele vence sozinho. Depois disso, ligue de novo e peça outra vez.",
+  "end.answerSent": "fim da chamada. A sua resposta à sessão {session} foi enviada, mas a confirmação não chegou",
+  "end.sentApprove":
+    "Você aprovou este pedido. A resposta foi enviada, mas a confirmação não chegou antes do fim da chamada. Ligue de novo e pergunte como ficou.",
+  "end.sentDeny":
+    "Você negou este pedido. A resposta foi enviada, mas a confirmação não chegou antes do fim da chamada. Ligue de novo e pergunte como ficou.",
+  "end.sentBoth":
+    "Você aprovou e também negou este pedido. As duas respostas foram enviadas, mas nenhuma confirmação chegou antes do fim da chamada. Ligue de novo e pergunte como ficou.",
+  "end.goneNote":
+    "Este pedido já não estava aberto quando a sua resposta chegou: já tinha sido respondido, vencido ou sido retirado. Esta resposta não contou. Ligue de novo e pergunte como ficou.",
   "end.dropped": "Não chegou à sessão e foi descartado",
+  "end.droppedUnknown": "Daqui não dá para saber se chegou à sessão",
   "figure.duration": "Duração",
   "figure.cost": "Custo",
   "figure.reason": "Motivo",
@@ -365,6 +381,8 @@ const enCall: Record<keyof typeof ptCall, string> = {
   "notice.APPROVAL_CHANGED": "The request changed. Read it again before answering.",
   "notice.APPROVAL_FORBIDDEN": "This Mac cannot answer that request.",
   "notice.APPROVAL_FAILED": "The answer did not reach Ravi. Try again.",
+  "notice.APPROVAL_UNCONFIRMED":
+    "The answer was sent, but no confirmation came. If the request still stands, answer again.",
   "notice.LIMIT_TIME": "{time} left before the call limit.",
   "notice.LIMIT_COST": "The call is close to its {limit} limit.",
   "notice.STREAM_DOWN": "No news from the session. The conversation goes on; the panel may be behind.",
@@ -443,6 +461,7 @@ const enCall: Record<keyof typeof ptCall, string> = {
   "budget.leftTitle": "Time until the limit. The call cuts itself off at {minutes} min.",
   "budget.clockTitle": "Time on the call",
   "budget.costTitle": "Estimated spend of this call. It cuts itself off when it reaches {limit}.",
+  "budget.costTitlePlain": "Estimated spend of this call.",
   "budget.costOf": "{cost} of {limit}",
   "fold.title": "Fold. {keys} hides the panel; the call goes on.",
   "fold.titleNoKey": "Fold. The call goes on.",
@@ -462,6 +481,7 @@ const enCall: Record<keyof typeof ptCall, string> = {
   "device.changeMic": "Change microphone",
   "device.changeOutput": "Change output",
   "session.free": "free",
+  "session.noNews": "no news",
   "session.waiting": "waiting for you",
   "strip.mic": "Your microphone over the last 30 seconds: {state}",
   "strip.output": "Ravi's voice over the last 30 seconds: {state}",
@@ -504,6 +524,8 @@ const enCall: Record<keyof typeof ptCall, string> = {
   "work.noRequest": "asked by voice",
 
   "approval.asks": "asks for permission",
+  "approval.from": "asked by agent {agent}",
+  "approval.notCounted": "That did not count: the panel had just changed. Hold Approve again.",
   "approval.read": "Read the request.",
   "approval.hold": "Hold Approve to confirm. Voice and keyboard do not approve; saying no denies.",
   "approval.holding": "Hold…",
@@ -548,8 +570,18 @@ const enCall: Record<keyof typeof ptCall, string> = {
   "end.workNoteUnknown": "This is what the session was doing when the call dropped. Call again and ask how it went.",
   "end.waitsForYou": "end of call. The {session} session was waiting for your permission",
   "end.askNote":
-    "This request was left unanswered. Call again: if it is still open, it shows up here for you to answer.",
+    "This request was left unanswered. It can no longer be answered from here: it expires by itself. After that, call again and ask once more.",
+  "end.answerSent": "end of call. Your answer to the {session} session was sent, but no confirmation came",
+  "end.sentApprove":
+    "You approved this request. The answer was sent, but no confirmation came before the call ended. Call again and ask how it went.",
+  "end.sentDeny":
+    "You denied this request. The answer was sent, but no confirmation came before the call ended. Call again and ask how it went.",
+  "end.sentBoth":
+    "You approved and also denied this request. Both answers were sent, but no confirmation came before the call ended. Call again and ask how it went.",
+  "end.goneNote":
+    "This request was no longer open when your answer got there: it had already been answered, expired or been withdrawn. This answer did not count. Call again and ask how it went.",
   "end.dropped": "It did not reach the session and was dropped",
+  "end.droppedUnknown": "From here there is no telling whether it reached the session",
   "figure.duration": "Duration",
   "figure.cost": "Cost",
   "figure.reason": "Reason",

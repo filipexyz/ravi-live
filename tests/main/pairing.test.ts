@@ -106,6 +106,50 @@ describe("pairing", () => {
     expect(built.seen).toEqual([]);
   });
 
+  it("takes the key out of the quotes and the unseen marks a chat or a note left around it", async () => {
+    const pasted = [
+      `\u201c${GOOD}\u201d`,
+      `"${GOOD}"`,
+      ` '${GOOD}' `,
+      `\u2018${GOOD}\u2019\u200b`,
+      `\ufeff${GOOD}\u200b\n`,
+      `${GOOD.slice(0, 6)}\u200b${GOOD.slice(6)}\u2060`,
+    ];
+    for (const key of pasted) {
+      const built = rig();
+      const check = await pairDevice(built.deps, { serverUrl: "http://127.0.0.1:4211", key });
+      expect(check.code, JSON.stringify(key)).toBe("OK");
+      // What is kept, and what the server was sent, is the key and nothing else.
+      expect(built.stored?.key, JSON.stringify(key)).toBe(GOOD);
+      expect(built.seen.map((request) => request.key).filter(Boolean)).toEqual([GOOD, GOOD]);
+      built.seen.length = 0;
+      expect((await checkPairing(built.deps, { serverUrl: "http://127.0.0.1:4211", key })).code).toBe("OK");
+    }
+    // A quote on one side only is not a wrapping: it is part of what was pasted, and the key is wrong.
+    const half = rig();
+    expect((await pairDevice(half.deps, { serverUrl: "http://127.0.0.1:4211", key: `"${GOOD}` })).code).toBe(
+      "KEY_INVALID",
+    );
+    expect(
+      (await pairDevice(rig().deps, { serverUrl: "http://127.0.0.1:4211", key: "\u201c \u200b\u201d" })).code,
+    ).toBe("NO_KEY");
+  });
+
+  it("says the key is what is wrong when it holds something no request can carry", async () => {
+    const built = rig();
+    const check = await pairDevice(built.deps, { serverUrl: "http://127.0.0.1:4211", key: "rctx_good\u2026" });
+    // Not "the server stopped answering": the server was never asked about this key.
+    expect(check).toMatchObject({ code: "KEY_INVALID", reached: true, authorized: false });
+    expect(built.seen.map((request) => request.key)).toEqual([""]);
+    expect(built.stored).toBeNull();
+    expect(await checkPairing(built.deps, { serverUrl: "http://127.0.0.1:4211", key: "rctx_g\u00f4od" })).toMatchObject(
+      {
+        code: "KEY_INVALID",
+        reached: true,
+      },
+    );
+  });
+
   it("asks before sending the key in clear to another machine, and stores nothing until then", async () => {
     const built = rig();
     const asked = await pairDevice(built.deps, { serverUrl: "http://192.168.0.10:4211", key: GOOD });

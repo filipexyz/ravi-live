@@ -29,7 +29,7 @@ const REFUSED: ConnectionCheck = { code: "UNKNOWN", reached: false, authorized: 
 export async function pairDevice(deps: PairingDeps, input: unknown): Promise<ConnectionCheck> {
   const { serverUrl, key, allowInsecure } = fields(input);
   const url = normalizeServerUrl(serverUrl);
-  const secret = key.trim();
+  const secret = pastedKey(key);
   if (!url) return { ...REFUSED, code: "BAD_ADDRESS" };
   if (!secret || secret.length > 4096) return { ...REFUSED, code: "NO_KEY" };
   const check = await checkConnection(deps.fetcher, url, secret, { allowInsecure });
@@ -52,11 +52,24 @@ export async function checkPairing(deps: PairingDeps, input: unknown): Promise<C
   const { serverUrl, key, allowInsecure } = fields(input);
   const address = serverUrl || deps.settings.get().serverUrl;
   const url = normalizeServerUrl(address);
-  const typed = key.trim();
+  const typed = pastedKey(key);
   if (typed) return checkConnection(deps.fetcher, address, typed, { allowInsecure });
   const stored = url ? await deps.keys.keyFor(url) : null;
   // The stored key goes only to the address it was paired with, which the person already accepted.
   return checkConnection(deps.fetcher, address, stored, { allowInsecure: true });
+}
+
+const UNSEEN = /[\u200b-\u200d\u2060\ufeff]/g;
+const QUOTED = /^["'\u2018\u2019\u201c\u201d]([\s\S]*)["'\u2018\u2019\u201c\u201d]$/;
+
+/**
+ * The key out of what was pasted. A chat or a note often hands it over inside quotes, or with a
+ * mark nobody can see: those are not part of the key, and no request could carry them.
+ */
+export function pastedKey(input: string): string {
+  const bare = input.replace(UNSEEN, "").trim();
+  const quoted = QUOTED.exec(bare);
+  return quoted ? (quoted[1] ?? "").trim() : bare;
 }
 
 export async function forgetDevice(deps: PairingDeps): Promise<void> {

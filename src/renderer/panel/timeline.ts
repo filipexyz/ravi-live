@@ -89,6 +89,25 @@ export function factsOf(view: CallView): Facts {
   };
 }
 
+/**
+ * When the session was last heard from. While the stream is down that is the moment it went: until
+ * then, silence meant nothing had changed. While it is up, it is the last thing it brought. The
+ * audio link has no part in this: the session's events come by another road.
+ */
+export function lastNewsAt(view: CallView, staleSince: number | undefined): number | undefined {
+  if (!view.streamUp && staleSince !== undefined) return Math.max(staleSince, view.lastEventAt ?? 0);
+  return view.lastEventAt;
+}
+
+/**
+ * The moment the session's clocks read: now, or where the news stopped. Nothing about the session
+ * ticks past the last thing known of it.
+ */
+export function sessionClock(view: CallView, now: number, staleSince: number | undefined): number {
+  if (view.streamUp) return now;
+  return Math.min(now, lastNewsAt(view, staleSince) ?? now);
+}
+
 const ENDED: ReadonlySet<TurnState> = new Set(["done", "failed", "cancelled"]);
 
 export class Timeline {
@@ -138,6 +157,9 @@ export class Timeline {
     if (facts.phase !== "live" && facts.phase !== "reconnecting") return;
     this.peakYou = Math.max(this.peakYou, levels.you);
     this.peakRavi = Math.max(this.peakRavi, levels.ravi);
+    // This Mac's clock was set back: what was sampled is dated in a future that will not come as
+    // it was. The strips start again from here.
+    if (this.lastSample !== undefined && now < this.lastSample - SAMPLE_MS) this.restart(now);
     if (this.lastSample === undefined || now - this.lastSample > GAP_MS) this.lastSample = now - SAMPLE_MS;
     let pushed = false;
     while (now - this.lastSample >= SAMPLE_MS) {
@@ -250,6 +272,20 @@ export class Timeline {
       this.ring[this.head] = sample;
       this.head = (this.head + 1) % CAPACITY;
     }
+  }
+
+  /** Drops the samples and marks dated after `now`. What the call says about itself stays. */
+  private restart(now: number): void {
+    const kept = this.samples(now);
+    this.ring.length = 0;
+    this.head = 0;
+    for (const sample of kept) this.push(sample);
+    this.marked = this.marked.filter((mark) => mark.t <= now);
+    this.lastSample = undefined;
+    this.peakYou = 0;
+    this.peakRavi = 0;
+    for (const [name, at] of this.changed) if (at > now) this.changed.set(name, now);
+    for (const [id, at] of this.endings) if (at > now) this.endings.set(id, now);
   }
 
   private clear(): void {

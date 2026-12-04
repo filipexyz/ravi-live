@@ -111,7 +111,7 @@ export const ptSettings = {
   "stored.panel": "Painel",
   "forget.ask": "Esquecer este pareamento?",
   "forget.body":
-    "A chave sai deste Mac. Se houver uma chamada aberta, ela é encerrada agora. Para ligar de novo, será preciso parear.",
+    "A chave sai deste Mac. Antes, o Ravi Live pede ao servidor que encerre uma chamada que esteja aberta; se o servidor não responder ou recusar, ela pode continuar aberta lá. Para ligar de novo, será preciso parear.",
   "forget.confirm": "Esquecer",
   "forget.cancel": "Manter",
 
@@ -267,7 +267,8 @@ export const enSettings: Record<keyof typeof ptSettings, string> = {
   "stored.newKey": "New key",
   "stored.panel": "Panel",
   "forget.ask": "Forget this pairing?",
-  "forget.body": "The key leaves this Mac. If a call is open, it ends now. To call again you will have to pair.",
+  "forget.body":
+    "The key leaves this Mac. First Ravi Live asks the server to end any open call; if the server does not answer or refuses, the call may stay open there. To call again you will have to pair.",
   "forget.confirm": "Forget",
   "forget.cancel": "Keep",
 

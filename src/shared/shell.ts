@@ -78,6 +78,16 @@ export interface ShellState {
   dark: boolean;
   /** Which edge the panel's window holds. The panel puts its fixed part there and grows away from it. */
   panelAnchor: PanelAnchor;
+  /**
+   * The panel's window is on screen. The "shown" and "hidden" commands say when that changes; this
+   * says how it is, for a page that loaded (or loaded again) with the window already up.
+   */
+  panelVisible: boolean;
+  /**
+   * The tallest the panel's window can be where it sits: the room from the edge it holds to the far
+   * end of the screen. Left out when the shell has no such limit to give.
+   */
+  panelRoom?: number;
 }
 
 export type CheckCode =

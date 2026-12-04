@@ -356,6 +356,23 @@ describe("checking the connection", () => {
     });
   });
 
+  it("says it is the key when the key holds what no request can carry, and asks the server nothing with it", async () => {
+    // A key copied out of a chat or a note: curly quotes, a mark nobody sees, an ellipsis, a space.
+    for (const key of ["\u201crctx_good\u201d", "rctx_go\u200bod", "rctx_good\u2026", "rctx good", "rctx_g\u00f4od"]) {
+      const asked: string[] = [];
+      // As Electron's `net.fetch` does: the request is built first, and a header it cannot carry throws.
+      const fetcher: Fetcher = async (url, init) => {
+        const request = new Request(url, init);
+        asked.push(`${request.method} ${new URL(request.url).pathname}`);
+        if (request.url.endsWith("/_meta/version")) return version();
+        return targets();
+      };
+      const check = await checkConnection(fetcher, "http://127.0.0.1:4211", key);
+      expect(check, key).toMatchObject({ code: "KEY_INVALID", reached: true, authorized: false });
+      expect(asked, key).toEqual(["GET /api/v1/_meta/version"]);
+    }
+  });
+
   it("says when the live voice is not set up, without naming what is missing", async () => {
     const { fetcher } = server({
       "/api/v1/_meta/version": version,
@@ -391,7 +408,11 @@ describe("ending this device's calls from the shell", () => {
         return Response.json({ callId: "x", state: "ended" });
       },
     });
-    expect(await endDeviceCalls(fetcher, "http://127.0.0.1:4211", "rctx_ok")).toEqual({ reached: true, ended: 2 });
+    expect(await endDeviceCalls(fetcher, "http://127.0.0.1:4211", "rctx_ok")).toEqual({
+      reached: true,
+      ended: 2,
+      clear: true,
+    });
     expect(ended).toEqual([{ call: "call_1" }, { call: "call_3" }]);
     expect(auth).toBe("Bearer rctx_ok");
     expect(inits.every((init) => init?.redirect === "error")).toBe(true);
@@ -401,14 +422,39 @@ describe("ending this device's calls from the shell", () => {
     expect(await endDeviceCalls(server({}).fetcher, "http://127.0.0.1:4211", "k")).toEqual({
       reached: false,
       ended: 0,
+      clear: false,
     });
     const refused = server({ "/api/v1/voice/calls/list": () => failure(401, "AUTH_REQUIRED") });
-    expect(await endDeviceCalls(refused.fetcher, "http://127.0.0.1:4211", "k")).toEqual({ reached: true, ended: 0 });
+    expect(await endDeviceCalls(refused.fetcher, "http://127.0.0.1:4211", "k")).toEqual({
+      reached: true,
+      ended: 0,
+      clear: false,
+    });
     const half = server({
       "/api/v1/voice/calls/list": listed([{ id: "call_1", state: "active" }]),
       "/api/v1/voice/calls/end": () => failure(409, "VOICE_CALL_ENDED"),
     });
-    expect(await endDeviceCalls(half.fetcher, "http://127.0.0.1:4211", "k")).toEqual({ reached: true, ended: 0 });
+    expect(await endDeviceCalls(half.fetcher, "http://127.0.0.1:4211", "k")).toEqual({
+      reached: true,
+      ended: 0,
+      clear: true,
+    });
+  });
+
+  it("says nothing is left only when the server showed the calls and each one is over", async () => {
+    const at = "http://127.0.0.1:4211";
+    const none = server({ "/api/v1/voice/calls/list": listed([]) });
+    expect((await endDeviceCalls(none.fetcher, at, "k")).clear).toBe(true);
+    // An end the server answered and did not carry out leaves the call where it was.
+    const stuck = server({
+      "/api/v1/voice/calls/list": listed([
+        { id: "call_1", state: "active" },
+        { id: "call_2", state: "active" },
+      ]),
+      "/api/v1/voice/calls/end": (init) =>
+        String(init?.body).includes("call_2") ? failure(500, "VOICE_FAILED") : Response.json({ ended: true }),
+    });
+    expect(await endDeviceCalls(stuck.fetcher, at, "k")).toEqual({ reached: true, ended: 1, clear: false });
   });
 });
 

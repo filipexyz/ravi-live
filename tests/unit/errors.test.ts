@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { failureForEndReason, isAuthFailure, microphoneFailure, serverFailure } from "../../src/core/errors.js";
+import {
+  failureForEndReason,
+  isAuthFailure,
+  isNoAnswer,
+  microphoneFailure,
+  serverFailure,
+} from "../../src/core/errors.js";
 
 function named(name: string, message = ""): Error {
   const error = new Error(message);
@@ -67,6 +73,32 @@ describe("serverFailure", () => {
       detail: "SOMETHING_ELSE: boom",
     });
     expect(serverFailure(null).code).toBe("UNKNOWN");
+  });
+});
+
+describe("isNoAnswer", () => {
+  /** What the SDK makes of a 5xx whose body is not the server's own: a proxy answering in its place. */
+  const proxy = (status: number) =>
+    Object.assign(new Error(`Ravi gateway returned HTTP ${status}`), { name: "RaviInternalError", status });
+
+  it("is true when nothing came back: no connection, a time limit, the shell answering for the server", () => {
+    expect(isNoAnswer(named("TypeError", "fetch failed"))).toBe(true);
+    expect(isNoAnswer(named("TimeoutError"))).toBe(true);
+    expect(isNoAnswer(contract("SERVER_UNREACHABLE", "The Ravi server did not answer.", 502))).toBe(true);
+  });
+
+  it("is true for a reply something between here and the server gave in its place", () => {
+    // The server reached through a proxy: a 502 or a 504 does not say the request never got there.
+    for (const status of [500, 502, 503, 504, 530]) expect(isNoAnswer(proxy(status))).toBe(true);
+  });
+
+  it("is false for the server's own word, whatever its status", () => {
+    expect(isNoAnswer(contract("VOICE_APPROVAL_NOT_OPEN", "", 422))).toBe(false);
+    expect(isNoAnswer(contract("VOICE_APPROVAL_MISMATCH", "", 409))).toBe(false);
+    // Its own failures carry a code too.
+    expect(isNoAnswer(contract("VOICE_FAILED", "", 500))).toBe(false);
+    expect(isNoAnswer(contract("CONTEXT_EXPIRED", "", 401))).toBe(false);
+    expect(isNoAnswer(Object.assign(new Error("bad input"), { name: "RaviValidationError", status: 400 }))).toBe(false);
   });
 });
 

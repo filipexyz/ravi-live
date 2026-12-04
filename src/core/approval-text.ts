@@ -8,7 +8,13 @@
  * recomputed here.
  */
 
-const HEADER = /^\s*📋?\s*\*([^*\n]{1,60})\*(?:\s*\(de\s+_?([^_)\n]{1,80})_?\))?[ \t]*\n+/u;
+/**
+ * The clipboard is the chat's own mark: a first line in bold without it is the request itself.
+ *
+ * Who asked is on that same line and runs to the bracket that closes it. An agent's id is any text
+ * (`dev_ops`, `time (ops)`), so it is not told apart by what it is made of.
+ */
+const HEADER = /^\s*📋\s*\*([^*\n]{1,60})\*(?:[ \t]*\(de[ \t]+_?([^\n]+?)_?\))?[ \t]*\n+/u;
 const FOOTER = /\n+[ \t]*_[^_\n]*(?:reaja|react)[^_\n]*_\s*$/iu;
 
 export interface CleanApproval {
@@ -26,8 +32,9 @@ export function cleanApprovalText(raw: string): CleanApproval {
   if (header) {
     title = header[1]!.trim();
     from = header[2]?.trim() || undefined;
-    text = text.slice(header[0].length);
+    // The footer comes with the header, from the same wrapper. Without one, an italic last line that
+    // says "reaja" is something the person is being asked to agree to.
+    text = text.slice(header[0].length).replace(FOOTER, "");
   }
-  text = text.replace(FOOTER, "");
   return { title, text: text.replace(/^\n+|\s+$/g, ""), ...(from ? { from } : {}) };
 }

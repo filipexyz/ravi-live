@@ -243,6 +243,10 @@ export class FakeCall implements VoiceCallLike {
   endError: Error | null = null;
   cancelError: Error | null = null;
   denyError: Error | null = null;
+  /** What the server says a refusal became. Nothing: it left it out, as an older server does. */
+  denyDecision: string | null = null;
+  /** Something to wait for before the server answers a refusal. */
+  denyWait: Promise<void> | null = null;
   private listeners = new Set<(event: VoiceEventLike) => void>();
   private seq = 0;
   private finish: () => void = () => undefined;
@@ -290,8 +294,9 @@ export class FakeCall implements VoiceCallLike {
   }
   async deny(approvalId: string): Promise<unknown> {
     this.log.push(`deny:${approvalId}`);
+    await this.denyWait;
     if (this.denyError) throw this.denyError;
-    return {};
+    return this.denyDecision ? { decision: this.denyDecision } : {};
   }
   async connect(offer?: string): Promise<{ sdpAnswer?: string | null }> {
     this.log.push(`connect:${offer ?? ""}`);
@@ -318,7 +323,14 @@ export class FakeVoice {
   shown: Array<Error | { state: string; endedReason?: string }> = [];
   approvals: Array<{ call: string; approval: string; options: Record<string, unknown> }> = [];
   approveError: Error | null = null;
+  /** What the server says the approval became: "approved", or "pending" when it has not decided yet. */
+  approveDecision = "approved";
+  /** Something to wait for before the server answers an approval. */
+  approveWait: Promise<void> | null = null;
   profileList = [{ id: "default", maxCallMinutes: 30, maxCallCostUsd: 2, maxDailyCostUsd: 10 }];
+  /** Per request for the profiles: an error to throw first. */
+  profileErrors: Error[] = [];
+  profileAsks = 0;
 
   api(): VoiceApi {
     return {
@@ -330,7 +342,12 @@ export class FakeVoice {
         this.calls.push(call);
         return call;
       },
-      profiles: async () => ({ profiles: this.profileList }),
+      profiles: async () => {
+        this.profileAsks += 1;
+        const error = this.profileErrors.shift();
+        if (error) throw error;
+        return { profiles: this.profileList };
+      },
       client: {
         voice: {
           calls: {
@@ -346,8 +363,9 @@ export class FakeVoice {
             },
             approve: async (call, approval, options) => {
               this.approvals.push({ call, approval, options });
+              await this.approveWait;
               if (this.approveError) throw this.approveError;
-              return { decision: "approved" };
+              return { decision: this.approveDecision };
             },
           },
         },

@@ -294,8 +294,15 @@ export class DemoCall implements CallController {
     this.later(() => decide?.(choice === "approve" ? "approved" : "rejected"), 450);
   }
 
-  async setMicrophone(): Promise<void> {}
-  async setOutput(): Promise<void> {}
+  async setMicrophone(): Promise<boolean> {
+    return true;
+  }
+  async setOutput(): Promise<boolean> {
+    return true;
+  }
+  devicesInUse(): null {
+    return null;
+  }
 
   dismiss(): void {
     if (!isInCall(this.view)) this.dispatch({ type: "reset" });

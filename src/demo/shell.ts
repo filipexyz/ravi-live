@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Shell, type ShellState } from "../shared/shell.js";
+import { DEFAULT_SETTINGS, type Shell, type ShellCommand, type ShellState } from "../shared/shell.js";
 
 /**
  * Enough of a shell for the demo on the web: settings live in memory and nothing leaves the page.
@@ -8,6 +8,8 @@ export interface DemoShell extends Shell {
   set(patch: Partial<ShellState>): void;
   /** What it reports right now, with no wait: for a page that tells one window what the other saved. */
   peek(): ShellState;
+  /** What the shell would send the panel's page: its window was hidden, shown, a shortcut was pressed. */
+  command(command: ShellCommand): void;
 }
 
 export function createDemoShell(): DemoShell {
@@ -23,8 +25,11 @@ export function createDemoShell(): DemoShell {
     platform: "web",
     dark: dark?.matches ?? false,
     panelAnchor: "top",
+    // On a page the panel is always in sight.
+    panelVisible: true,
   };
   const listeners = new Set<(state: ShellState) => void>();
+  const commands = new Set<(command: ShellCommand) => void>();
   const publish = () => {
     for (const listener of listeners) listener(state);
   };
@@ -35,6 +40,11 @@ export function createDemoShell(): DemoShell {
       publish();
     },
     peek: () => state,
+    command(command) {
+      if (command.type === "shown" || command.type === "hidden")
+        state = { ...state, panelVisible: command.type === "shown" };
+      for (const listener of [...commands]) listener(command);
+    },
     getState: async () => state,
     onState(listener) {
       listeners.add(listener);
@@ -56,7 +66,10 @@ export function createDemoShell(): DemoShell {
     hidePanel: async () => undefined,
     resizePanel: async () => undefined,
     reportCall: () => undefined,
-    onCommand: () => () => undefined,
+    onCommand(listener) {
+      commands.add(listener);
+      return () => commands.delete(listener);
+    },
     async copyText(text) {
       await navigator.clipboard?.writeText(text).catch(() => undefined);
     },

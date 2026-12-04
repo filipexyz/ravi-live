@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type CallView, latestResult, openApprovals } from "../../core/view.js";
+import { approvalKey, type CallView, latestResult, openApprovals } from "../../core/view.js";
 import type { App } from "../lib/app.js";
 import { wordsFor } from "../lib/words.js";
 import { Ended, Failed } from "./After.js";
@@ -51,10 +51,13 @@ export function Panel({ app, now = Date.now, timeline, still = false }: PanelPro
   const view = viewOf(call);
 
   useEffect(() => app.call.subscribe(() => meter.note()), [meter]);
+  // Nothing is read or drawn for a window nobody sees: the strips show a hole for the time away,
+  // and `note` above keeps since when each thing has been the way it is.
+  const onScreen = app.panelShown.value;
   useEffect(() => {
-    if (view === "call") meter.start();
+    if (view === "call" && onScreen) meter.start();
     else meter.stop();
-  }, [view, meter]);
+  }, [view, onScreen, meter]);
   useEffect(() => () => meter.stop(), [meter]);
   useEffect(() => meter.repaint(), [shell?.dark]);
 
@@ -65,8 +68,15 @@ export function Panel({ app, now = Date.now, timeline, still = false }: PanelPro
     writeFolded(next);
   };
   useLayoutEffect(() => {
-    if (view === "call") setFolded(readFolded());
+    // Never folded over a request that is already waiting: folded, it has no text and no "Negar".
+    if (view === "call") setFolded(readFolded() && openApprovals(app.call.value).length === 0);
   }, [view]);
+
+  // After the panel's own first frame, whatever is drawn is drawn under a pointer that may be there.
+  const drawn = useRef(false);
+  useEffect(() => {
+    drawn.current = true;
+  }, []);
 
   // Things that need the person open the panel by themselves. This does not change the choice.
   const result = latestResult(call);
@@ -77,7 +87,8 @@ export function Panel({ app, now = Date.now, timeline, still = false }: PanelPro
   const urgent = open.filter((item) => item.expiresAt !== undefined && item.expiresAt - tick <= URGENT_SECONDS * 1000);
   const failed = call.turns.filter((turn) => turn.state === "failed");
   const news = {
-    approvals: open.map((item) => item.id),
+    // By what they say: a request whose words the server replaced is news like a new one.
+    approvals: open.map(approvalKey),
     urgent: urgent.map((item) => item.id),
     failed: failed.map((turn) => turn.id),
     result: result?.id ?? "",
@@ -179,7 +190,7 @@ export function Panel({ app, now = Date.now, timeline, still = false }: PanelPro
               <VoiceLane env={env} call={call} said={said} />
               {/* While a request waits, everything else gives it room: it must show whole, buttons and all. */}
               <WorkBand env={env} call={call} reduced={requested} />
-              <Approvals env={env} entries={asking} session={call.session} />
+              <Approvals env={env} entries={asking} session={call.session} appeared={drawn.current} />
               {result && closedResult !== resultKey && !(requested && menu) && (
                 <Result
                   env={env}

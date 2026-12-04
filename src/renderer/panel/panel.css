@@ -18,7 +18,8 @@ body {
 
 .panel {
   width: 440px;
-  max-height: 640px;
+  /* Never above 640 px, and never above the room its window has on the screen (--panel-room). */
+  max-height: min(640px, var(--panel-room, 640px));
   display: flex;
   flex-direction: column;
   overflow: clip;
@@ -1017,6 +1018,14 @@ html[data-platform="win32"] .panel {
   min-width: 8ch;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Who asked through the session. It keeps its place when the line is short of room. */
+.ask-from {
+  flex: 0 2 auto;
+  min-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
 }
 .ask-due {
   padding: 0 5px;

@@ -4,6 +4,7 @@ import type { Language, PanelAnchor } from "../shared/shell.js";
 import { SheetText, TermText } from "./backdrop.js";
 import { mountPanelScene } from "./mount-panel.js";
 import { SCENES } from "./scenes.js";
+import type { DemoShell } from "./shell.js";
 import "../renderer/styles/fonts.css";
 import "../renderer/styles/tokens.css";
 import "./demo.css";
@@ -16,6 +17,8 @@ import "./demo.css";
 declare global {
   interface Window {
     __raviApp?: App;
+    /** The stand-in shell of the scene on the page: a test hides the panel or changes what the shell says. */
+    __raviShell?: DemoShell;
   }
 }
 
@@ -49,6 +52,7 @@ async function show(name: string): Promise<void> {
     frame: (panel) => <Page scene={name} panel={panel} />,
   });
   window.__raviApp = mount.app;
+  window.__raviShell = mount.shell;
   leave = mount.leave;
   if (await mount.ready) window.__sceneReady = true;
 }

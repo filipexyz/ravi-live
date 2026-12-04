@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AudioDevices } from "../../src/renderer/lib/devices.js";
+import { enSettings, ptSettings } from "../../src/renderer/lib/words-settings.js";
 import { SettingsModel } from "../../src/renderer/settings/model.js";
 import {
   type AppSettings,
@@ -67,6 +68,7 @@ class FakeShell {
       platform: "darwin",
       dark: true,
       panelAnchor: "top",
+      panelVisible: false,
     };
   }
 
@@ -159,6 +161,79 @@ describe("the address field", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(model.address.value).toBe("https://ravi.exemplo.com.br");
     expect(model.foundHere.value).toBe(false);
+  });
+
+  it("is not rewritten by a search that ends after the person used the form", async () => {
+    // A remembered server that is not answering now; the search goes on to this machine's ports.
+    const slow = async (use: (model: SettingsModel, api: Shell) => Promise<void> | void) => {
+      const shell = new FakeShell();
+      shell.settings.serverUrl = "https://ravi.exemplo.com.br";
+      shell.answers = [refused("SERVER_UNREACHABLE", false)];
+      let answer: (found: { url: string } | null) => void = () => undefined;
+      const api = shell.api();
+      api.findServer = () => new Promise((resolve) => (answer = resolve));
+      const model = new SettingsModel({
+        shell: api,
+        devices: async () => DEVICES,
+        watchDevices: () => () => undefined,
+      });
+      await model.init();
+      await use(model, api);
+      answer({ url: "http://127.0.0.1:7777" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return { model, shell };
+    };
+
+    // The key was typed and the button pressed: the address under the result is the one tested.
+    const pressed = await slow(async (model) => {
+      model.typeKey("rctx_for_the_remote_server");
+      await model.pair();
+    });
+    expect(pressed.model.result.value?.check.code).toBe("SERVER_UNREACHABLE");
+    expect(pressed.model.address.value).toBe("https://ravi.exemplo.com.br");
+    // A second press, with nothing typed in between, sends the key where the first one went.
+    await pressed.model.pair();
+    expect(pressed.shell.pairs.map((pair) => pair.serverUrl)).toEqual([
+      "https://ravi.exemplo.com.br",
+      "https://ravi.exemplo.com.br",
+    ]);
+    // The search is still believed for what it is: a Ravi answers on this machine.
+    expect(pressed.model.found.value).toBe("http://127.0.0.1:7777");
+    expect(pressed.model.search.value).toBe("done");
+
+    // A key in the field is the person saying where it goes: the address stays theirs.
+    const typed = await slow((model) => model.typeKey("rctx_for_the_remote_server"));
+    expect(typed.model.address.value).toBe("https://ravi.exemplo.com.br");
+    expect(typed.model.search.value).toBe("done");
+
+    // Nor while the test is still running: the field is locked then, and what is tested is what it says.
+    const busy = await slow((model, api) => {
+      api.pair = () => new Promise(() => undefined);
+      model.typeKey("rctx_for_the_remote_server");
+      void model.pair();
+    });
+    expect(busy.model.address.value).toBe("https://ravi.exemplo.com.br");
+
+    // Untouched, the form still takes what the search found.
+    const untouched = await slow(() => undefined);
+    expect(untouched.model.address.value).toBe("http://127.0.0.1:7777");
+  });
+
+  it("takes the question about plain http away whenever the address it was about changes", async () => {
+    const { shell, model } = await open((fake) => {
+      fake.settings.serverUrl = "http://192.168.1.20:4211";
+      fake.found = null;
+      fake.answers = [refused("INSECURE_ADDRESS")];
+    });
+    model.typeKey("rctx_secret_9f3a");
+    await model.pair();
+    expect(model.result.value?.check.code).toBe("INSECURE_ADDRESS");
+    // The saved address changes under the form (another window, a pairing elsewhere).
+    shell.settings = { ...shell.settings, serverUrl: "http://127.0.0.1:4211" };
+    shell.publish();
+    expect(model.address.value).toBe("http://127.0.0.1:4211");
+    // A yes to plain http was never asked about this address: the question is gone with the old one.
+    expect(model.result.value).toBeNull();
   });
 
   it("only says 'found on this machine' about this machine", async () => {
@@ -489,6 +564,19 @@ describe("a stored pairing", () => {
     expect(model.view.value).toBe("form");
     expect(model.forgetAsked.value).toBe(false);
     expect(model.result.value).toBeNull();
+  });
+
+  it("is not asked about with a promise the shell may be unable to keep", () => {
+    // The shell asks the server to end what is open and lets the key go whether or not it answered
+    // (tests/main/open-calls.test.ts): a call may be left open there, and the question says so.
+    for (const body of [ptSettings["forget.body"], enSettings["forget.body"]]) {
+      expect(body).not.toMatch(/encerrada agora|ends now/);
+      expect(body).toMatch(/pode continuar aberta|may stay open/);
+      // Nor does it speak of a call as if there were one: usually there is none.
+      expect(body).not.toMatch(/a chamada aberta|the open call/);
+      // The call also stays when the server answers and refuses (a key that ran out, an end it fails).
+      expect(body).toMatch(/não responder ou recusar|does not answer or refuses/);
+    }
   });
 
   it("shows what is stored, not the form, when the person comes back to this part", async () => {

@@ -136,6 +136,20 @@ export function contractCode(error: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+/**
+ * Nothing came back from the server: it could not be reached, or its answer was lost on the way.
+ * In the app the shell answers in its place, with a code shaped like the server's own, so this is
+ * not told by the error having a code. What was sent may have arrived all the same.
+ *
+ * A 5xx with no code is not the server's word either. Its own failures carry one, so this is
+ * something between here and the server (a proxy in front of it) saying that it got no reply.
+ */
+export function isNoAnswer(error: unknown): boolean {
+  if (serverFailure(error).code === "SERVER_UNREACHABLE") return true;
+  const status = (error as ErrorLike | null)?.status;
+  return !contractCode(error) && typeof status === "number" && status >= 500;
+}
+
 /** Failures the same key will keep hitting: retrying the stream or the call is pointless. */
 export function isAuthFailure(error: unknown): boolean {
   const failure = serverFailure(error);

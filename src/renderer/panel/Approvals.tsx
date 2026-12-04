@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { clock } from "../../core/budget.js";
-import type { ApprovalView, CallView } from "../../core/view.js";
+import { type ApprovalView, approvalKey, type CallView, olderFirst } from "../../core/view.js";
 import { APPROVE_GUARD_MS } from "../lib/app.js";
 import { CheckMark, CrossMark, RingMark } from "./icons.js";
 import { SETTLE_MS } from "./Starting.js";
@@ -16,6 +16,8 @@ const LINGER_MS = 1400;
 export const URGENT_SECONDS = 30;
 /** A request whose text was swapped says so for this long. */
 const CHANGED_MS = 6000;
+/** A hold that was completed and did not count says so for this long. */
+const MISSED_MS = 5000;
 /** One line of the request's text, as the stylesheet sets it. */
 const LINE_PX = 23;
 /** The text never gets fewer lines than this, however full the panel is. */
@@ -46,7 +48,7 @@ export function useApprovals(call: CallView, now: () => number): Entry[] {
   const moment = now();
   const shown = [...book.values()]
     .filter((entry) => entry.resolvedAt === undefined || moment - entry.resolvedAt < LINGER_MS)
-    .sort((a, b) => a.item.receivedAt - b.item.receivedAt);
+    .sort((a, b) => olderFirst(a.item, b.item));
   const leaving = shown.filter((entry) => entry.resolvedAt !== undefined).map((entry) => entry.resolvedAt! + LINGER_MS);
   useAt(leaving.length ? Math.min(...leaving) : undefined, now);
   return shown;
@@ -57,19 +59,42 @@ export function useApprovals(call: CallView, now: () => number): Entry[] {
  * panel has room to show one request whole, and a request cut by the panel's edge cannot be
  * answered. The ones behind it wait in one line and take the band in turn.
  */
-export function Approvals({ env, entries, session }: { env: Env; entries: Entry[]; session: string }) {
+export function Approvals({
+  env,
+  entries,
+  session,
+  appeared = true,
+}: {
+  env: Env;
+  entries: Entry[];
+  session: string;
+  /**
+   * The panel was already on the page when this was drawn: whatever shows up now is new under the
+   * pointer. False only for the panel's own first frame, which nobody was looking at before it.
+   */
+  appeared?: boolean;
+}) {
   const { now } = env;
   const first = entries[0];
   const waiting = entries.slice(1).filter((entry) => entry.resolvedAt === undefined);
-  // A request that takes the place of another is new under the pointer: it arms from that moment.
+  // A request that takes the place of another: a "no" already on its way was meant for the other one.
   const place = useRef({ id: "", since: 0 });
   if ((first?.item.id ?? "") !== place.current.id) {
     place.current = { id: first?.item.id ?? "", since: first && place.current.id ? now() : 0 };
   }
   if (!first) return null;
+  // Keyed by what it says, not only by its id: a request whose words the server replaced is a new
+  // band, read from the top, with no hold or offer carried over from the text that was there.
   return (
     <>
-      <ApprovalBand key={first.item.id} env={env} entry={first} session={session} promotedAt={place.current.since} />
+      <ApprovalBand
+        key={approvalKey(first.item)}
+        env={env}
+        entry={first}
+        session={session}
+        promotedAt={place.current.since}
+        appeared={appeared}
+      />
       {waiting.length > 0 && <WaitingRow env={env} entries={waiting} session={session} />}
     </>
   );
@@ -84,11 +109,13 @@ function ApprovalBand({
   entry,
   session,
   promotedAt,
+  appeared,
 }: {
   env: Env;
   entry: Entry;
   session: string;
   promotedAt: number;
+  appeared: boolean;
 }) {
   const { app, words, now } = env;
   const { item } = entry;
@@ -97,19 +124,19 @@ function ApprovalBand({
   const sending = item.status === "sending";
   const resolved = entry.resolvedAt !== undefined;
 
-  // What a yes would approve. The server may swap it under an open request (same id, new
-  // version): from then on it is another request, to be read again.
-  const shown = `${item.version}\n${item.digest}\n${item.text}`;
-  const seen = useRef({ shown, changedAt: 0 });
-  if (seen.current.shown !== shown) seen.current = { shown, changedAt: now() };
-  const changedAt = seen.current.changedAt;
+  // When this band was put on screen for the request as it reads now: it arrived, the panel
+  // unfolded, it took the place of another, or its words changed (the key). Each of them makes it
+  // new under a pointer that may already be on its way down.
+  const mountedAt = useRef(appeared ? now() : 0).current;
+  // The server swapped what a yes would approve, maybe while this band was folded away or the panel
+  // hidden: the mark and its wait run from when the new text could first be seen. Once: unfolded
+  // again it is the text already read, and words that were never on screen were not replaced to the eye.
+  const changedAt = app.changeShownAt(item.id, mountedAt);
+  // The app refuses on the same moment: the two never disagree about whether a hold counts.
+  useLayoutEffect(() => app.requestOnScreen(item.id, mountedAt), []);
 
   // A request that has just appeared, moved up or changed takes no yes yet.
-  const readyAt = Math.max(
-    app.approveReadyAt(item.id),
-    promotedAt ? promotedAt + APPROVE_GUARD_MS : 0,
-    changedAt ? changedAt + APPROVE_GUARD_MS : 0,
-  );
+  const readyAt = Math.max(app.approveReadyAt(item.id), mountedAt ? mountedAt + APPROVE_GUARD_MS : 0);
   useAt(open ? readyAt : undefined, now);
   useAt(changedAt ? changedAt + CHANGED_MS : undefined, now);
   const guarded = now() < readyAt;
@@ -119,7 +146,7 @@ function ApprovalBand({
   // Nor before all of it was on screen: a long text scrolls, and what is under the cut was not read.
   const text = useRef<HTMLPreElement>(null);
   const [below, setBelow] = useState(0);
-  const [read, setRead] = useState("");
+  const [read, setRead] = useState(false);
   const fit = () => {
     const box = text.current;
     const band = box?.parentElement;
@@ -136,7 +163,7 @@ function ApprovalBand({
     if (box.style.maxHeight !== height) box.style.maxHeight = height;
     const hidden = box.scrollHeight - box.scrollTop - box.clientHeight;
     setBelow(Math.max(0, Math.round(hidden / LINE_PX)));
-    if (hidden <= 2) setRead(seen.current.shown);
+    if (hidden <= 2) setRead(true);
   };
   useLayoutEffect(fit);
   useEffect(() => {
@@ -154,11 +181,14 @@ function ApprovalBand({
       watch.disconnect();
     };
   }, []);
-  const unread = read !== shown;
+  const unread = !read;
 
   const left = secondsLeft(item, tick);
-  // The countdown ran out and the server has not said so yet: nothing here can be a yes any more.
-  const overdue = left === 0;
+  // The deadline passed and the server has not said so yet: nothing here can be a yes any more.
+  // Read off the clock at the deadline itself, not at the next tick of the countdown.
+  useAt(open ? item.expiresAt : undefined, now);
+  const late = () => item.expiresAt !== undefined && now() >= item.expiresAt;
+  const overdue = late();
   const ready = open && !guarded && !unread && !overdue;
 
   const [holding, setHolding] = useState(false);
@@ -166,28 +196,48 @@ function ApprovalBand({
   useAt(confirmUntil || undefined, now);
   const offering = ready && now() < confirmUntil;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const alive = useRef(true);
   const letGo = () => {
     if (timer.current !== undefined) clearTimeout(timer.current);
     timer.current = undefined;
     setHolding(false);
   };
-  useEffect(() => letGo, []);
-  // A hold or an offer made on the text that was there does not carry over to the new one.
+  // Gone from the screen (folded, replaced by its own new text): a hold does not outlive it. In the
+  // commit that takes the band away, not after the paint that follows: the timer could run in between.
+  useLayoutEffect(
+    () => () => {
+      alive.current = false;
+      if (timer.current !== undefined) clearTimeout(timer.current);
+      timer.current = undefined;
+    },
+    [],
+  );
+  // A hold in progress stops at the deadline, with the button, and when the request stops being
+  // open under it: answered somewhere else, or a no already on its way.
   useLayoutEffect(() => {
-    if (!changedAt) return;
-    letGo();
-    setConfirmUntil(0);
-  }, [changedAt]);
+    if (overdue || !open) letGo();
+  }, [overdue, open]);
+
+  // A hold that was completed and not sent: the person did their part and has to be told.
+  const [missedUntil, setMissedUntil] = useState(0);
+  useAt(missedUntil || undefined, now);
+  const send = () => {
+    if (late()) return;
+    // The sentence names one cause, and is said for that one: the request became new under the hold.
+    const soon = app.approveRefusal(item.id) === "soon";
+    void app.approve(item.id).then((sent) => {
+      if (!sent && soon && alive.current && !late()) setMissedUntil(now() + MISSED_MS);
+    });
+  };
 
   const press = (event: PointerEvent) => {
     if (!ready || event.button !== 0 || timer.current !== undefined) return;
-    const pressed = shown;
+    setMissedUntil(0);
     setHolding(true);
     timer.current = setTimeout(() => {
       timer.current = undefined;
       setHolding(false);
-      // Only what was on screen for the whole hold is approved.
-      if (seen.current.shown === pressed) void app.approve(item.id);
+      send();
     }, HOLD_MS);
   };
   // Released early: not a yes. It offers the other way, for whoever cannot hold.
@@ -212,21 +262,25 @@ function ApprovalBand({
     ? ""
     : overdue
       ? words("approval.overdueHelp")
-      : changedAt && now() < changedAt + CHANGED_MS
-        ? words("notice.APPROVAL_CHANGED")
-        : unread && below > 0
-          ? words(below === 1 ? "approval.scroll.one" : "approval.scroll.many", { n: below })
-          : guarded || unread
-            ? words("approval.read")
-            : words("approval.hold");
+      : now() < missedUntil
+        ? words("approval.notCounted")
+        : changedAt && now() < changedAt + CHANGED_MS
+          ? words("notice.APPROVAL_CHANGED")
+          : unread && below > 0
+            ? words(below === 1 ? "approval.scroll.one" : "approval.scroll.many", { n: below })
+            : guarded || unread
+              ? words("approval.read")
+              : words("approval.hold");
   return (
     <section
       class="ask part"
       role="alert"
       data-approval={item.id}
       data-status={item.status}
+      data-version={item.version}
       data-ready={String(ready)}
       data-holding={String(holding)}
+      data-changed={String(Boolean(changedAt) && now() < changedAt + CHANGED_MS)}
     >
       <div class="ask-head">
         <span class="label">{words("label.session")}</span>
@@ -272,7 +326,7 @@ function ApprovalBand({
                 title={words("title.approveConfirm")}
                 onKeyDown={noKeys}
                 onClick={(event) => {
-                  if (event.detail !== 0 && ready) void app.approve(item.id);
+                  if (event.detail !== 0 && ready) send();
                 }}
               >
                 {words("approval.confirm")}
@@ -319,12 +373,19 @@ function ApprovalBand({
  * few letters (the header has it whole); only then the title.
  */
 function Title({ env, session, item }: { env: Env; session: string; item: ApprovalView }) {
+  // A request another agent made through this session says so: who asks is part of what is weighed.
+  const from = item.from ? env.words("approval.from", { agent: item.from }) : "";
   return (
     <span class="ask-title">
       <b class="ask-name" title={session} style={{ minWidth: `${Math.min(session.length, 6)}ch` }}>
         {session}
       </b>
       <span class="ask-what">{item.title || env.words("approval.asks")}</span>
+      {from && (
+        <span class="ask-from" data-field="from" title={from}>
+          {from}
+        </span>
+      )}
     </span>
   );
 }

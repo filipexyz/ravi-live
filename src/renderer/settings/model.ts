@@ -144,6 +144,12 @@ export class SettingsModel {
 
   typeAddress(text: string): void {
     this.typed = true;
+    this.setAddress(text);
+  }
+
+  /** Every change of the address field goes through here, whoever makes it. */
+  private setAddress(text: string): void {
+    if (text === this.address.value) return;
     this.address.value = text;
     // The question about plain http was about the address as it was: it goes with it.
     if (this.result.value?.check.code === "INSECURE_ADDRESS") this.result.value = null;
@@ -165,7 +171,11 @@ export class SettingsModel {
     if (search !== this.searches) return;
     this.found.value = found?.url ?? null;
     this.search.value = "done";
-    if (found && !this.typed && !this.paired.value) this.address.value = found.url;
+    // Only a form nobody has used yet is filled in. Once a key is typed, a test is running or a
+    // result is on screen, the address is what the person is acting on: changing it under them
+    // would send the next press, and the key, somewhere they did not choose.
+    const untouched = !this.typed && !this.key.value.trim() && !this.busy.value && !this.result.value;
+    if (found && untouched && !this.paired.value) this.setAddress(found.url);
   }
 
   /** The form's one button: "Testar e parear", or "Testar conexão" once the key is stored. */
@@ -192,7 +202,7 @@ export class SettingsModel {
   async useHttps(): Promise<void> {
     const secure = withHttps(this.address.value);
     if (!secure) return;
-    this.address.value = secure;
+    this.setAddress(secure);
     this.typed = true;
     await this.runPair(false);
   }
@@ -312,7 +322,7 @@ export class SettingsModel {
 
   private useStoredAddress(): void {
     this.typed = false;
-    this.address.value = this.state.value?.settings.serverUrl ?? "";
+    this.setAddress(this.state.value?.settings.serverUrl ?? "");
   }
 
   // -------------------------------------------------------------------------
@@ -393,7 +403,7 @@ export class SettingsModel {
     this.state.value = next;
     // The field follows the saved address only when that address changes. A state sent for any
     // other reason (a theme, a permission) must not undo what the search put there.
-    if (!this.typed && next.settings.serverUrl !== saved) this.address.value = next.settings.serverUrl;
+    if (!this.typed && next.settings.serverUrl !== saved) this.setAddress(next.settings.serverUrl);
     if (next.settings.launchAtLogin) this.loginRefused.value = false;
     if (!next.pairing.paired) {
       this.changing.value = false;

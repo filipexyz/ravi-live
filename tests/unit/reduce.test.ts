@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import { type CallAction, reduce, type VoiceEventLike } from "../../src/core/reduce.js";
 import {
   activeTurns,
+  answersOut,
+  approvalKey,
   type CallView,
   currentTurn,
   emptyCall,
   latestResult,
+  olderFirst,
   openApprovals,
   runningTool,
+  takenTurns,
 } from "../../src/core/view.js";
 
 const T0 = 1_800_000_000_000;
@@ -358,6 +362,368 @@ describe("approvals", () => {
     expect(openApprovals(replayed)).toHaveLength(1);
     expect(openApprovals(replayed)[0]).toMatchObject({ kind: "tool", requestedSeq: replayed.lastSeq });
   });
+
+  it("says when the server replaced what an open request asks, and not when it only repeated it", () => {
+    const first = run([requested()], liveCall());
+    const [before] = openApprovals(first);
+    expect(before?.changedAt).toBeUndefined();
+    // A snapshot after a reconnect repeats the same request: nothing changed for whoever is reading it.
+    const repeated = reduce(first, {
+      type: "event",
+      at: T0 + 900,
+      event: {
+        seq: 0,
+        type: "call.snapshot",
+        data: { openApprovals: [{ approvalId: "ap_1", version: 1, digest: "sha256:abc", text: APPROVAL_TEXT }] },
+      },
+    });
+    expect(openApprovals(repeated)[0]?.changedAt).toBeUndefined();
+    expect(approvalKey(openApprovals(repeated)[0]!)).toBe(approvalKey(before!));
+
+    // The session changed its mind about what it wants to send: same request, other words.
+    const changed = reduce(repeated, {
+      type: "event",
+      at: T0 + 5000,
+      event: {
+        seq: 0,
+        type: "call.snapshot",
+        data: {
+          openApprovals: [
+            { approvalId: "ap_1", version: 2, digest: "sha256:def", text: "Enviar o contrato para todos@empresa.com" },
+          ],
+        },
+      },
+    });
+    const [after] = openApprovals(changed);
+    expect(after).toMatchObject({ version: 2, digest: "sha256:def", text: "Enviar o contrato para todos@empresa.com" });
+    expect(after?.changedAt).toBe(T0 + 5000);
+    // It is the same place in the queue, and another thing to read.
+    expect(after?.receivedAt).toBe(before?.receivedAt);
+    expect(approvalKey(after!)).not.toBe(approvalKey(before!));
+  });
+
+  it("counts a change of words alone, with the version and the digest as they were", () => {
+    const first = run([requested()], liveCall());
+    const changed = reduce(
+      first,
+      ev(
+        "turn.approval_requested",
+        { approvalId: "ap_1", version: 1, digest: "sha256:abc", text: "Apagar a pasta Documentos" },
+        T0 + 7000,
+      ),
+    );
+    expect(openApprovals(changed)[0]?.changedAt).toBe(T0 + 7000);
+    expect(approvalKey(openApprovals(changed)[0]!)).not.toBe(approvalKey(openApprovals(first)[0]!));
+  });
+
+  it("keeps who asked when the request came through another agent", () => {
+    const view = run(
+      [
+        ev("turn.approval_requested", {
+          approvalId: "ap_2",
+          version: 1,
+          digest: "d",
+          text: "📋 *Plano pendente* (de _dev_)\n\n1. Rodar a migração\n\n_Reaja com 👍 pra aprovar._",
+        }),
+      ],
+      liveCall(),
+    );
+    expect(openApprovals(view)[0]).toMatchObject({ title: "Plano pendente", from: "dev", text: "1. Rodar a migração" });
+  });
+
+  it("takes the oldest of a snapshot's requests first, though the server lists the newest first", () => {
+    const view = reduce(liveCall(), {
+      type: "event",
+      at: T0 + 50,
+      event: {
+        seq: 0,
+        type: "call.snapshot",
+        data: {
+          openApprovals: [
+            { approvalId: "ap_new", version: 1, digest: "n", text: "Rodar o deploy", expiresAt: T0 + 300_000 },
+            { approvalId: "ap_old", version: 1, digest: "o", text: "Rodar os testes", expiresAt: T0 + 200_000 },
+          ],
+        },
+      },
+    });
+    expect(view.approvals.map((item) => item.id)).toEqual(["ap_old", "ap_new"]);
+    expect(
+      openApprovals(view)
+        .slice()
+        .reverse()
+        .sort(olderFirst)
+        .map((item) => item.id),
+    ).toEqual(["ap_old", "ap_new"]);
+  });
+
+  it("orders requests that arrived together by their place in the stream", () => {
+    const at = T0 + 100;
+    const a = { id: "a", version: 1, digest: "", title: "", text: "", receivedAt: at, status: "open" as const };
+    expect(
+      [
+        { ...a, id: "late", requestedSeq: 9 },
+        { ...a, id: "early", requestedSeq: 4 },
+      ].sort(olderFirst)[0]?.id,
+    ).toBe("early");
+    expect(
+      [
+        { ...a, id: "new", receivedAt: at + 1 },
+        { ...a, id: "old" },
+      ].sort(olderFirst)[0]?.id,
+    ).toBe("old");
+  });
+
+  it("calls an answer that was on its way when the call ended sent, neither answered nor unanswered", () => {
+    const sending = run([requested(), { type: "approval-sending", approvalId: "ap_1", choice: "approve" }], liveCall());
+    const ended = reduce(sending, { type: "ended-locally", reason: "ended", at: T0 + 9000, byYou: true });
+    expect(ended.approvals[0]).toMatchObject({ status: "sent", sending: "approve" });
+    expect(openApprovals(ended)).toEqual([]);
+    // The timer of the call that is over cannot offer it again.
+    expect(reduce(ended, { type: "approval-reopen", approvalId: "ap_1" }).approvals[0]?.status).toBe("sent");
+  });
+
+  it("takes the server's answer to a request also after the call ended", () => {
+    const sending = run([requested(), { type: "approval-sending", approvalId: "ap_1", choice: "approve" }], liveCall());
+    const ended = reduce(sending, { type: "ended-locally", reason: "ended", at: T0 + 9000, byYou: true });
+    const answered = reduce(ended, {
+      type: "approval-answered",
+      callId: "call_1",
+      approvalId: "ap_1",
+      decision: "approved",
+    });
+    expect(answered.approvals[0]).toMatchObject({ status: "approved", sending: undefined });
+    // During the call too, without waiting for the stream to say it.
+    const live = reduce(sending, {
+      type: "approval-answered",
+      callId: "call_1",
+      approvalId: "ap_1",
+      decision: "rejected",
+    });
+    expect(live.approvals[0]?.status).toBe("rejected");
+    // Never the answer of another call.
+    const other = reduce(ended, {
+      type: "approval-answered",
+      callId: "call_0",
+      approvalId: "ap_1",
+      decision: "approved",
+    });
+    expect(other).toBe(ended);
+  });
+
+  it("puts a request back as unanswered when the server refused the answer after the call ended", () => {
+    const sending = run([requested(), { type: "approval-sending", approvalId: "ap_1", choice: "deny" }], liveCall());
+    const ended = reduce(sending, { type: "ended-locally", reason: "ended", at: T0 + 9000, byYou: true });
+    const refused = reduce(ended, { type: "approval-reopen", approvalId: "ap_1", callId: "call_1" });
+    expect(refused.approvals[0]).toMatchObject({ status: "open", sending: undefined });
+    expect(reduce(ended, { type: "approval-reopen", approvalId: "ap_1", callId: "call_0" })).toBe(ended);
+  });
+
+  it("keeps that an answer is out when nothing came back about it, and calls it sent if the call ends first", () => {
+    const sending = run([requested(), { type: "approval-sending", approvalId: "ap_1", choice: "approve" }], liveCall());
+    // The server had not decided, or its reply was lost: the request is offered again.
+    const again = reduce(sending, { type: "approval-reopen", approvalId: "ap_1" });
+    expect(openApprovals(again)[0]).toMatchObject({ status: "open", sending: undefined, unconfirmed: "approve" });
+    // Not "left unanswered": an approval went out and may have counted.
+    const hungUp = reduce(again, { type: "ended-locally", reason: "ended", at: T0 + 20_000, byYou: true });
+    expect(hungUp.approvals[0]).toMatchObject({ status: "sent", sending: "approve" });
+    expect(openApprovals(hungUp)).toEqual([]);
+    const cut = reduce(again, ev("call.ended", { reason: "limit" }, T0 + 20_000));
+    expect(cut.approvals[0]).toMatchObject({ status: "sent", sending: "approve" });
+
+    // A second answer the server refuses after the end does not undo the first, which is still out.
+    const twice = reduce(again, { type: "approval-sending", approvalId: "ap_1", choice: "approve" });
+    const over = reduce(twice, { type: "ended-locally", reason: "ended", at: T0 + 20_000, byYou: true });
+    const refused = reduce(over, { type: "approval-reopen", approvalId: "ap_1", callId: "call_1" });
+    expect(refused.approvals[0]).toMatchObject({ status: "sent", sending: "approve" });
+
+    // An answer the server refused outright is not out: the request was left unanswered.
+    const no = reduce(sending, { type: "approval-reopen", approvalId: "ap_1", callId: "call_1" });
+    expect(openApprovals(no)[0]?.unconfirmed).toBeUndefined();
+    expect(reduce(no, { type: "ended-locally", reason: "ended", at: T0 + 20_000 }).approvals[0]?.status).toBe("open");
+  });
+
+  it("forgets an answer that is out when the server replaces the words it answered", () => {
+    const again = run(
+      [
+        requested(),
+        { type: "approval-sending", approvalId: "ap_1", choice: "approve" },
+        { type: "approval-reopen", approvalId: "ap_1" },
+        ev("turn.approval_requested", {
+          approvalId: "ap_1",
+          version: 2,
+          digest: "sha256:def",
+          text: "Enviar mensagem no WhatsApp para Mariana Duarte",
+          type: "permission",
+          expiresAt: T0 + 300_000,
+        }),
+      ],
+      liveCall(),
+    );
+    expect(openApprovals(again)[0]?.version).toBe(2);
+    expect(openApprovals(again)[0]?.unconfirmed).toBeUndefined();
+    // The yes was to what the request said before: these words nobody answered.
+    const ended = reduce(again, { type: "ended-locally", reason: "ended", at: T0 + 20_000, byYou: true });
+    expect(ended.approvals[0]?.status).toBe("open");
+  });
+
+  it("closes a request the server said was no longer open when the answer got there after the end", () => {
+    const sending = run([requested(), { type: "approval-sending", approvalId: "ap_1", choice: "approve" }], liveCall());
+    const ended = reduce(sending, { type: "ended-locally", reason: "ended", at: T0 + 9000, byYou: true });
+    const gone = reduce(ended, { type: "approval-gone", approvalId: "ap_1", callId: "call_1" });
+    // Neither waiting to expire nor possibly approved: the server said what it was.
+    expect(gone.approvals[0]).toMatchObject({ status: "gone", sending: "approve" });
+    expect(openApprovals(gone)).toEqual([]);
+    expect(reduce(ended, { type: "approval-gone", approvalId: "ap_1", callId: "call_0" })).toBe(ended);
+    // During the call the stream says what became of the request.
+    expect(reduce(sending, { type: "approval-gone", approvalId: "ap_1", callId: "call_1" })).toBe(sending);
+  });
+
+  it("keeps what the server said of a request no longer open during the call, when the call ends before the stream says more", () => {
+    const sending = run([requested(), { type: "approval-sending", approvalId: "ap_1", choice: "approve" }], liveCall());
+    const refusal: CallAction = { type: "approval-reopen", approvalId: "ap_1", callId: "call_1", closed: true };
+    // During the call the stream says what became of the request: until it does, it stays on screen.
+    const told = reduce(sending, refusal);
+    expect(openApprovals(told)[0]).toMatchObject({ status: "open", sending: undefined, closed: "approve" });
+    expect(reduce(sending, { ...refusal, callId: "call_0" })).toBe(sending);
+    // Any other refusal leaves the request as open as it was: left unanswered, it expires by itself.
+    const refused = reduce(sending, { ...refusal, closed: false });
+    expect(reduce(refused, { type: "ended-locally", reason: "ended", at: T0 + 20_000 }).approvals[0]?.status).toBe(
+      "open",
+    );
+    // The stream was down and the call ends: not "left unanswered, it expires by itself".
+    const hungUp = reduce(told, { type: "ended-locally", reason: "ended", at: T0 + 20_000, byYou: true });
+    expect(hungUp.approvals[0]).toMatchObject({ status: "gone", sending: "approve" });
+    expect(openApprovals(hungUp)).toEqual([]);
+    const cut = reduce(told, ev("call.ended", { reason: "limit" }, T0 + 20_000));
+    expect(cut.approvals[0]).toMatchObject({ status: "gone", sending: "approve" });
+    // The stream did say: that is what became of it.
+    const resolved = reduce(told, ev("turn.approval_resolved", { approvalId: "ap_1", decision: "expired" }));
+    expect(reduce(resolved, { type: "ended-locally", reason: "ended", at: T0 + 20_000 }).approvals[0]?.status).toBe(
+      "expired",
+    );
+
+    // Words the server replaced afterwards are another request, which nobody answered.
+    const replaced = reduce(
+      told,
+      ev("turn.approval_requested", {
+        approvalId: "ap_1",
+        version: 2,
+        digest: "sha256:def",
+        text: "Enviar mensagem no WhatsApp para Mariana Duarte",
+        expiresAt: T0 + 300_000,
+      }),
+    );
+    expect(openApprovals(replaced)[0]?.closed).toBeUndefined();
+    expect(reduce(replaced, { type: "ended-locally", reason: "ended", at: T0 + 20_000 }).approvals[0]?.status).toBe(
+      "open",
+    );
+  });
+
+  it("still says an earlier answer is out when a later one found the request no longer open", () => {
+    const out = run(
+      [
+        requested(),
+        { type: "approval-sending", approvalId: "ap_1", choice: "approve" },
+        { type: "approval-reopen", approvalId: "ap_1" },
+        { type: "approval-sending", approvalId: "ap_1", choice: "deny" },
+      ],
+      liveCall(),
+    );
+    // The yes got no word back and may be why the request was closed when the no got there.
+    const during = reduce(out, { type: "approval-reopen", approvalId: "ap_1", callId: "call_1", closed: true });
+    const hungUp = reduce(during, { type: "ended-locally", reason: "ended", at: T0 + 20_000, byYou: true });
+    expect(hungUp.approvals[0]).toMatchObject({ status: "sent", sending: "approve" });
+    const ended = reduce(out, { type: "ended-locally", reason: "ended", at: T0 + 20_000, byYou: true });
+    const after = reduce(ended, { type: "approval-gone", approvalId: "ap_1", callId: "call_1" });
+    expect(after.approvals[0]).toMatchObject({ status: "sent", sending: "approve" });
+    expect(answersOut(after.approvals[0]!)).toBe("approve");
+  });
+
+  it("keeps both answers when a yes and a no left with no word back on either", () => {
+    const open = run([requested()], liveCall());
+    const hangUp: CallAction = { type: "ended-locally", reason: "ended", at: T0 + 20_000, byYou: true };
+    const unanswered = (view: CallView, choice: "approve" | "deny") =>
+      run(
+        [
+          { type: "approval-sending", approvalId: "ap_1", choice },
+          { type: "approval-reopen", approvalId: "ap_1" },
+        ],
+        view,
+      );
+
+    for (const [first, second] of [
+      ["approve", "deny"],
+      ["deny", "approve"],
+    ] as const) {
+      const one = unanswered(open, first);
+      // Both got no reply, then the end. The server keeps the first that reaches it, whichever that was.
+      const two = unanswered(one, second);
+      expect(openApprovals(two)[0]).toMatchObject({ status: "open", unconfirmed: "both" });
+      const hungUp = reduce(two, hangUp);
+      expect(hungUp.approvals[0]?.status).toBe("sent");
+      expect(answersOut(hungUp.approvals[0]!)).toBe("both");
+
+      // The second still on its way when the call drops.
+      const flying = reduce(one, { type: "approval-sending", approvalId: "ap_1", choice: second });
+      const cut = reduce(flying, { type: "ended-locally", reason: "connection_lost", at: T0 + 20_000 });
+      expect(cut.approvals[0]?.status).toBe("sent");
+      expect(answersOut(cut.approvals[0]!)).toBe("both");
+      // The server refuses that one after the end: only the first is still out.
+      const refused = reduce(cut, { type: "approval-reopen", approvalId: "ap_1", callId: "call_1" });
+      expect(refused.approvals[0]?.status).toBe("sent");
+      expect(answersOut(refused.approvals[0]!)).toBe(first);
+      // Or it answers it: that is the answer.
+      const answered = reduce(cut, {
+        type: "approval-answered",
+        callId: "call_1",
+        approvalId: "ap_1",
+        decision: "rejected",
+      });
+      expect(answered.approvals[0]?.status).toBe("rejected");
+
+      // A third answer the server refuses after the end undoes neither of the two.
+      const third = reduce(reduce(two, { type: "approval-sending", approvalId: "ap_1", choice: second }), hangUp);
+      const stillBoth = reduce(third, { type: "approval-reopen", approvalId: "ap_1", callId: "call_1" });
+      expect(stillBoth.approvals[0]?.status).toBe("sent");
+      expect(answersOut(stillBoth.approvals[0]!)).toBe("both");
+    }
+
+    // The same answer twice is one answer.
+    const same = reduce(unanswered(unanswered(open, "approve"), "approve"), hangUp);
+    expect(same.approvals[0]).toMatchObject({ status: "sent", sending: "approve" });
+    expect(answersOut(same.approvals[0]!)).toBe("approve");
+  });
+
+  it("takes back that no confirmation came once the request has its answer", () => {
+    const out = run(
+      [
+        requested(),
+        { type: "approval-sending", approvalId: "ap_1", choice: "approve" },
+        { type: "approval-reopen", approvalId: "ap_1" },
+        { type: "notice", code: "APPROVAL_UNCONFIRMED", detail: "ap_1", at: T0 },
+      ],
+      liveCall(),
+    );
+    expect(out.notice?.code).toBe("APPROVAL_UNCONFIRMED");
+    const byStream = reduce(out, ev("turn.approval_resolved", { approvalId: "ap_1", decision: "approved" }));
+    expect(byStream.approvals[0]?.status).toBe("approved");
+    expect(byStream.notice).toBeUndefined();
+    const byReply = reduce(out, {
+      type: "approval-answered",
+      callId: "call_1",
+      approvalId: "ap_1",
+      decision: "rejected",
+    });
+    expect(byReply.notice).toBeUndefined();
+
+    // The answer of another request confirms nothing about this one.
+    const other = reduce(out, ev("turn.approval_resolved", { approvalId: "ap_2", decision: "approved" }));
+    expect(other.notice?.code).toBe("APPROVAL_UNCONFIRMED");
+    // And another notice is still to be read.
+    const blocked = reduce(out, { type: "notice", code: "AUDIO_BLOCKED", at: T0 });
+    const stays = reduce(blocked, ev("turn.approval_resolved", { approvalId: "ap_1", decision: "approved" }));
+    expect(stays.notice?.code).toBe("AUDIO_BLOCKED");
+  });
 });
 
 describe("the stream", () => {
@@ -471,6 +837,45 @@ describe("two clocks", () => {
     expect(view.captions.map((caption) => caption.at)).toEqual([T0 + 1000, T0 + 2000]);
   });
 
+  it("does not believe one late event after a quiet half minute, and believes a difference that lasts", () => {
+    const expires = T0 + 302_000;
+    const asked = run(
+      [
+        stamped(
+          "turn.approval_requested",
+          { approvalId: "ap_1", version: 1, digest: "sha256:abc", text: "Enviar", expiresAt: expires - 2000 },
+          T0 + 1000,
+          2000,
+        ),
+      ],
+      liveCall(),
+    );
+    expect(openApprovals(asked)[0]?.expiresAt).toBe(expires);
+    const usage = { engineSeconds: 5, estimatedCostUsd: 0.01 };
+    // Forty seconds with nothing, then one event held up for five: the request has no more time than it had.
+    const late = run([stamped("usage", usage, T0 + 41_000, 2000, 5000)], asked);
+    expect(late.clockSkew).toBe(2000);
+    expect(openApprovals(late)[0]?.expiresAt).toBe(expires);
+    // Nor a burst of them, as a replay brings after the stream comes back.
+    const burst = run(
+      [stamped("usage", usage, T0 + 41_500, 2000, 4500), stamped("usage", usage, T0 + 42_000, 2000, 4000)],
+      late,
+    );
+    expect(burst.clockSkew).toBe(2000);
+    expect(openApprovals(burst)[0]?.expiresAt).toBe(expires);
+
+    // A clock that was set five seconds forward keeps saying so: readings seconds apart agree.
+    const first = run([stamped("usage", usage, T0 + 41_000, 7000)], asked);
+    expect(first.clockSkew).toBe(2000);
+    const set = run([stamped("usage", usage, T0 + 44_000, 7000)], first);
+    expect(set.clockSkew).toBe(7000);
+    expect(openApprovals(set)[0]?.expiresAt).toBe(expires + 5000);
+    // One set back is believed at once: showing less time than there is lets no late yes through.
+    const back = run([stamped("usage", usage, T0 + 41_000, -3000)], asked);
+    expect(back.clockSkew).toBe(-3000);
+    expect(openApprovals(back)[0]?.expiresAt).toBe(expires - 5000);
+  });
+
   it("learns the difference from a snapshot too, before it reads the deadlines in it", () => {
     const view = reduce(liveCall(), {
       type: "event",
@@ -486,6 +891,101 @@ describe("two clocks", () => {
       },
     });
     expect(openApprovals(view)[0]?.expiresAt).toBe(T0 + 8000);
+  });
+
+  it("follows this Mac's clock when it is set forward in the middle of a call", () => {
+    const before = run(
+      [
+        stamped("user.transcript", { text: "um" }, T0 + 1000, 2000),
+        stamped("work.state", { turnId: "t1", state: "running" }, T0 + 2000, 2000),
+      ],
+      liveCall(),
+    );
+    expect(before.clockSkew).toBe(2000);
+    // The clock was corrected by a minute: every moment from now on is a minute further from the server's.
+    const step = 60_000;
+    const after = run(
+      [
+        stamped("work.tool", { turnId: "t1", phase: "started", name: "Read" }, T0 + step + 10_000, 2000 + step),
+        stamped("work.tool", { turnId: "t1", phase: "completed", name: "Read" }, T0 + step + 25_000, 2000 + step),
+        stamped("work.tool", { turnId: "t1", phase: "started", name: "Bash" }, T0 + step + 41_000, 2000 + step),
+        stamped("user.transcript", { text: "e agora?" }, T0 + step + 42_000, 2000 + step),
+      ],
+      before,
+    );
+    expect(after.clockSkew).toBe(2000 + step);
+    // What happens now is placed now, not a minute ago.
+    expect(after.captions.at(-1)?.at).toBe(T0 + step + 42_000);
+    expect(after.turns[0]?.tools.at(-1)?.startedAt).toBe(T0 + step + 41_000);
+  });
+
+  it("follows this Mac's clock when it is set back", () => {
+    const before = run([stamped("user.transcript", { text: "um" }, T0 + 50_000, 2000)], liveCall());
+    const after = run([stamped("user.transcript", { text: "dois" }, T0 + 1000, -47_000)], before);
+    expect(after.clockSkew).toBe(-47_000);
+    expect(after.clockSamples).toHaveLength(1);
+    expect(after.captions.at(-1)?.at).toBe(T0 + 1000);
+  });
+
+  it("learns nothing from a stamp that is not a moment", () => {
+    for (const createdAt of [Number.NaN, Number.POSITIVE_INFINITY, -5, 0]) {
+      seq += 1;
+      const view = reduce(liveCall(), {
+        type: "event",
+        at: T0 + 1000,
+        event: { callId: "call_1", seq, type: "user.transcript", data: { text: "oi" }, createdAt },
+      });
+      expect(view.clockSkew).toBeUndefined();
+      expect(view.captions[0]?.at).toBe(T0 + 1000);
+    }
+  });
+
+  it("moves an open request's deadline when a faster event shows the clocks closer", () => {
+    const expires = T0 + 302_000;
+    const asked = run(
+      [
+        // The first event of the call was held up for three seconds: the difference looks three seconds wider.
+        stamped(
+          "turn.approval_requested",
+          { approvalId: "ap_1", version: 1, digest: "sha256:abc", text: "Enviar", expiresAt: expires - 10_000 },
+          T0 + 5000,
+          10_000,
+          3000,
+        ),
+      ],
+      liveCall(),
+    );
+    expect(asked.clockSkew).toBe(13_000);
+    expect(openApprovals(asked)[0]?.expiresAt).toBe(expires + 3000);
+    const learnt = run([stamped("usage", { engineSeconds: 5, estimatedCostUsd: 0.01 }, T0 + 6000, 10_000)], asked);
+    expect(learnt.clockSkew).toBe(10_000);
+    // Without this the countdown would let a hold begin three seconds after the server stopped waiting.
+    expect(openApprovals(learnt)[0]?.expiresAt).toBe(expires);
+    expect(openApprovals(learnt)[0]?.serverExpiresAt).toBe(expires - 10_000);
+  });
+});
+
+describe("news from the stream", () => {
+  it("remembers when the stream last brought anything", () => {
+    const base = liveCall();
+    expect(base.lastEventAt).toBe(T0);
+    const heard = reduce(base, ev("usage", { engineSeconds: 1, estimatedCostUsd: 0 }, T0 + 4000));
+    expect(heard.lastEventAt).toBe(T0 + 4000);
+    // What the app does by itself is not news from the session.
+    const local = run(
+      [
+        { type: "link", link: "unstable" },
+        { type: "reconnecting" },
+        { type: "muted", muted: true },
+        {
+          type: "event",
+          at: T0 + 9000,
+          event: { seq: heard.lastSeq, type: "error", data: { code: "STREAM_DROPPED" } },
+        },
+      ],
+      heard,
+    );
+    expect(local.lastEventAt).toBe(T0 + 4000);
   });
 });
 
@@ -526,6 +1026,95 @@ describe("the end", () => {
     ]);
     expect(view.turns[1]?.endedAt).toBe(T0 + 5000);
     expect(activeTurns(view).map((turn) => turn.id)).toEqual(["t1"]);
+  });
+
+  it("drops what was only waiting when the server itself ends the call", () => {
+    const view = run(
+      [
+        ev("work.state", { turnId: "t1", state: "queued" }, T0 + 1000),
+        ev("call.ended", { reason: "limit" }, T0 + 5000),
+      ],
+      liveCall(),
+    );
+    expect(view.turns[0]).toMatchObject({ state: "cancelled", endedAt: T0 + 5000 });
+  });
+
+  it("does not say what happened to waiting work when the end has not reached the server", () => {
+    const queued = run(
+      [
+        ev("work.state", { turnId: "t1", state: "queued" }, T0 + 1000),
+        ev("turn.accepted", { turnId: "t1", text: "primeiro" }, T0 + 1010),
+        ev("work.state", { turnId: "t2", state: "queued" }, T0 + 2000),
+      ],
+      liveCall(),
+    );
+    // The link was lost for good: the server still holds the call, and may hand the queue to the session.
+    const ended = reduce(queued, {
+      type: "ended-locally",
+      reason: "connection_lost",
+      at: T0 + 5000,
+      unconfirmed: true,
+    });
+    expect(ended.phase).toBe("ended");
+    expect(ended.turns.map((turn) => [turn.id, turn.state])).toEqual([
+      ["t1", "queued"],
+      ["t2", "queued"],
+    ]);
+    // Only what the session took is known to go on.
+    expect(takenTurns(ended).map((turn) => turn.id)).toEqual(["t1"]);
+
+    // The end reached the server after all: from then on it is a fact.
+    const confirmed = reduce(ended, { type: "end-confirmed", callId: "call_1" });
+    expect(confirmed.turns.map((turn) => [turn.id, turn.state])).toEqual([
+      ["t1", "queued"],
+      ["t2", "cancelled"],
+    ]);
+    expect(confirmed.turns[1]?.endedAt).toBe(T0 + 5000);
+    expect(reduce(ended, { type: "end-confirmed", callId: "call_0" })).toBe(ended);
+    expect(reduce(queued, { type: "end-confirmed", callId: "call_1" })).toBe(queued);
+  });
+
+  it("does not say waiting work was dropped when its news of the queue was old at the end", () => {
+    const blind = run(
+      [
+        ev("work.state", { turnId: "t1", state: "queued" }, T0 + 1000),
+        ev("turn.accepted", { turnId: "t1", text: "primeiro" }, T0 + 1010),
+        ev("work.state", { turnId: "t2", state: "queued" }, T0 + 2000),
+        // The stream goes down. From here the session may take the second request unseen.
+        {
+          type: "event",
+          event: { seq: seq, type: "error", data: { code: "STREAM_DROPPED" } },
+          at: T0 + 3000,
+        },
+      ],
+      liveCall(),
+    );
+    expect(blind.streamUp).toBe(false);
+    const queued = [
+      ["t1", "queued"],
+      ["t2", "queued"],
+    ];
+    // The server is found to have ended the call, a minute later.
+    const found = reduce(blind, { type: "ended-locally", reason: "limit", at: T0 + 63_000 });
+    expect(found.phase).toBe("ended");
+    expect(found.turns.map((turn) => [turn.id, turn.state])).toEqual(queued);
+    // A hang-up, and the end reaching the server: what it dropped is what it had then, not what was last seen.
+    const hungUp = reduce(blind, {
+      type: "ended-locally",
+      reason: "ended",
+      at: T0 + 63_000,
+      byYou: true,
+      unconfirmed: true,
+    });
+    const confirmed = reduce(hungUp, { type: "end-confirmed", callId: "call_1" });
+    expect(confirmed.turns.map((turn) => [turn.id, turn.state])).toEqual(queued);
+
+    // The end told on the stream itself comes after all the news before it: then it is a fact.
+    const told = reduce(blind, ev("call.ended", { reason: "limit" }, T0 + 63_000));
+    expect(told.turns.map((turn) => [turn.id, turn.state])).toEqual([
+      ["t1", "queued"],
+      ["t2", "cancelled"],
+    ]);
   });
 
   it("ends locally once and ignores a second ending", () => {

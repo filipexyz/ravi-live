@@ -79,6 +79,15 @@ export function CallHeader({
         <span class="num">{session.time}</span>
       </span>
     );
+  } else if (folded && session.tone === "stale") {
+    // The voice is fine and the panel knows nothing new: folded, this slot is the only place to say it.
+    state = (
+      <span class="link" data-field="link" data-state="stale">
+        <LinkMark shape="hollow" />
+        <span class="link-word">{session.text}</span>
+        <span class="num">{session.time}</span>
+      </span>
+    );
   } else if (call.link === "unstable") {
     state = (
       <span class="link" data-field="link" data-state="unstable">
@@ -128,7 +137,8 @@ export function CallHeader({
       <span class="clock num" data-field="clock" title={words("budget.clockTitle")}>
         {clock(budget.elapsedSeconds)}
       </span>
-      {!(folded && budget.warning === "cost") && (
+      {/* No countdown to a cap the server has not told: a guess would read as a fact. */}
+      {budget.limitsKnown && !(folded && budget.warning === "cost") && (
         <span
           class={budget.warning === "time" ? "chip chip-ink" : "head-meta drop-1"}
           data-field="left"
@@ -141,7 +151,11 @@ export function CallHeader({
         <span
           class={budget.warning === "cost" ? "chip chip-ink" : `head-meta ${budget.warning ? "drop-1" : "drop-3"}`}
           data-field="cost"
-          title={words("budget.costTitle", { limit: money(language, budget.costLimitUsd) })}
+          title={
+            budget.limitsKnown
+              ? words("budget.costTitle", { limit: money(language, budget.costLimitUsd) })
+              : words("budget.costTitlePlain")
+          }
         >
           {budget.warning === "cost"
             ? words("budget.costOf", {

@@ -7,6 +7,8 @@ export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 const PROBE_TIMEOUT_MS = 3000;
 const COMMAND_TIMEOUT_MS = 8000;
+/** What a bearer header can carry: printable ASCII with no space. No key the server issues has anything else. */
+const SENDABLE_KEY = /^[\x21-\x7e]+$/;
 
 /** Is a Ravi server answering at this address? Needs no key. */
 export async function probeServer(
@@ -54,6 +56,8 @@ export async function checkConnection(
   result.reached = true;
   result.serverVersion = probe.version;
   if (!key) return { ...result, code: "NO_KEY" };
+  // A request cannot carry such a key at all: it is the key that is wrong, and the server is not asked.
+  if (!SENDABLE_KEY.test(key)) return { ...result, code: "KEY_INVALID" };
   if (isInsecure(serverUrl) && !options.allowInsecure) return { ...result, code: "INSECURE_ADDRESS" };
 
   const targets = await command(fetcher, serverUrl, key, "voice/targets/list", { limit: "200" });
@@ -123,6 +127,21 @@ function authCode(result: CommandResult): ConnectionCheck["code"] {
   return "UNKNOWN";
 }
 
+export interface EndedCalls {
+  /** The server answered. */
+  reached: boolean;
+  /** How many calls this look ended. */
+  ended: number;
+  /**
+   * The server showed this device's calls and none of them is left open: each one was ended, or was
+   * over already when the end got there. False when it would not show them, or refused an end.
+   */
+  clear: boolean;
+}
+
+/** The server's word that a call is not there to end any more. */
+const CALL_OVER = new Set(["VOICE_CALL_ENDED", "VOICE_CALL_NOT_FOUND"]);
+
 /**
  * Ends every call this device has open on the server. The windows normally end their own call;
  * this is for when they cannot: the app is quitting, the panel's page died, or the key is about to
@@ -133,9 +152,9 @@ export async function endDeviceCalls(
   serverUrl: string,
   key: string,
   timeoutMs = 2000,
-): Promise<{ reached: boolean; ended: number }> {
+): Promise<EndedCalls> {
   const listed = await command(fetcher, serverUrl, key, "voice/calls/list", { active: true }, timeoutMs);
-  if (!listed.ok) return { reached: listed.status !== 0, ended: 0 };
+  if (!listed.ok) return { reached: listed.status !== 0, ended: 0, clear: false };
   const calls = Array.isArray(listed.body.calls) ? listed.body.calls : [];
   const open: string[] = [];
   for (const item of calls) {
@@ -145,7 +164,11 @@ export async function endDeviceCalls(
   const results = await Promise.all(
     open.map((call) => command(fetcher, serverUrl, key, "voice/calls/end", { call }, timeoutMs)),
   );
-  return { reached: true, ended: results.filter((result) => result.ok).length };
+  return {
+    reached: true,
+    ended: results.filter((result) => result.ok).length,
+    clear: results.every((result) => result.ok || CALL_OVER.has(result.code)),
+  };
 }
 
 /**

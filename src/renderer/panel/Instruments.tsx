@@ -5,7 +5,7 @@ import { since, splitName } from "./format.js";
 import { CheckMark, ChevronIcon } from "./icons.js";
 import type { Meter } from "./meter.js";
 import type { Lane } from "./strips.js";
-import { factsOf } from "./timeline.js";
+import { factsOf, lastNewsAt, sessionClock } from "./timeline.js";
 import type { Env } from "./use.js";
 
 export type MenuKind = "mic" | "output";
@@ -20,19 +20,37 @@ export function Strip({ meter, lane, label }: { meter: Meter; lane: Lane; label:
   return <canvas ref={canvas} class="strip" role="img" aria-label={label} />;
 }
 
-/** What the session is doing, in one or two words. Also the words for its strip. */
-export function sessionState(env: Env, call: CallView): { text: string; time?: string; tone: "" | "work" | "mark" } {
+/**
+ * What the session is doing, in one or two words. Also the words for its strip. News of the session
+ * comes over the event stream alone: while that is down the words are the last thing known, and
+ * when nothing was known to be going on they say so instead of calling the session free.
+ */
+export function sessionState(
+  env: Env,
+  call: CallView,
+): { text: string; time?: string; tone: "" | "work" | "mark" | "stale" } {
   const { app, words, meter } = env;
   const tick = app.now.value;
   if (openApprovals(call).length > 0) return { text: words("session.waiting"), tone: "mark" };
+  const staleSince = meter.timeline.since("stale");
   const active = activeTurns(call);
   const running = active.find((turn) => turn.state === "running");
   if (running) {
     // With no news from the session the clock stops at the last thing known.
-    const quiet = factsOf(call).quiet ? meter.timeline.since("quiet") : undefined;
-    return { text: words("work.running"), time: since(Math.min(tick, quiet ?? tick), running.startedAt), tone: "work" };
+    return {
+      text: words("work.running"),
+      time: since(sessionClock(call, tick, staleSince), running.startedAt),
+      tone: "work",
+    };
   }
   if (active.length > 0) return { text: words("work.queued"), tone: "" };
+  if (factsOf(call).stale) {
+    return {
+      text: words("session.noNews"),
+      time: words("link.since", { time: since(tick, lastNewsAt(call, staleSince)) }),
+      tone: "stale",
+    };
+  }
   const result = latestResult(call);
   if (result?.endedAt !== undefined && tick - result.endedAt < READY_MS) return { text: words("work.done"), tone: "" };
   return { text: words("session.free"), tone: "" };
@@ -83,7 +101,12 @@ export function Instruments({
       <div class="inst-row">
         <span class="label">{words("label.session")}</span>
         <span class="inst-name" data-field="session-state">
-          <span class={session.tone === "mark" ? "chip chip-mark" : `inst-state${session.tone ? " is-work" : ""}`}>
+          <span
+            class={
+              session.tone === "mark" ? "chip chip-mark" : `inst-state${session.tone === "work" ? " is-work" : ""}`
+            }
+            data-tone={session.tone}
+          >
             {session.text}
             {session.time && <span class="num"> {session.time}</span>}
           </span>
@@ -152,7 +175,8 @@ export function DeviceName({
 export function DeviceMenu({ env, kind, onClose }: { env: Env; kind: MenuKind; onClose: () => void }) {
   const { app, words } = env;
   const devices = kind === "mic" ? app.devices.value.mics : app.devices.value.outputs;
-  const chosen = kind === "mic" ? app.mic.value : app.output.value;
+  // The check is on what is in use: during a call, the device the call is on.
+  const chosen = kind === "mic" ? app.micInUse.value : app.outputInUse.value;
   const choose = (device: AudioDevice | undefined) => {
     onClose();
     void (kind === "mic" ? app.chooseMic(device) : app.chooseOutput(device));

@@ -1,12 +1,12 @@
 import { useRef, useState } from "preact/hooks";
 import { clock } from "../../core/budget.js";
 import { describeTool } from "../../core/tools.js";
-import { activeTurns, type CallView, type TurnView } from "../../core/view.js";
+import { activeTurns, type CallView, type TurnView, takenTurns } from "../../core/view.js";
 import type { WordKey } from "../lib/words.js";
 import { since, stepTime } from "./format.js";
 import { CheckMark, CrossMark, DotMark, PlayMark, RingMark } from "./icons.js";
 import { SETTLE_MS } from "./Starting.js";
-import { factsOf } from "./timeline.js";
+import { factsOf, lastNewsAt, sessionClock } from "./timeline.js";
 import { type Env, useAt } from "./use.js";
 import { SLOTS, type Slot, slotsOf } from "./work-steps.js";
 
@@ -37,21 +37,27 @@ export function WorkBand({
 }) {
   const { app, words, meter } = env;
   const tick = app.now.value;
-  const active = activeTurns(call);
+  // After the call only what the session took is known to be its work.
+  const active = ended ? takenTurns(call) : activeTurns(call);
   const current = active[0];
   const gone = useGone(env, call, ended);
   const cancel = useCancel(env, call, current);
-  // The server drops what never reached the session when the call ends, and says nothing about it.
+  // The server drops what never reached the session when it ends the call, and says nothing about it.
   const dropped = ended
     ? call.turns.filter((turn) => turn.state === "cancelled" && turn.endedAt === call.endedAt && !turn.accepted)
     : [];
-  if (!current && gone.length === 0 && dropped.length === 0) return null;
+  // The end did not reach the server: it still holds the call, and may hand these to the session yet.
+  const unknown = ended ? call.turns.filter((turn) => turn.state === "queued" && !turn.accepted) : [];
+  if (!current && gone.length === 0 && dropped.length === 0 && unknown.length === 0) return null;
 
   const facts = factsOf(call);
+  // The cursor stands still and the line is there whenever either road is down (the voice, the
+  // news). The clocks only stop with the news: the session's events do not travel with the voice.
   const quiet = !ended && facts.quiet;
-  const quietSince = meter.timeline.since("quiet");
+  const staleSince = meter.timeline.since("stale");
+  const newsAt = lastNewsAt(call, staleSince);
   // Nothing ticks past the last thing known: the end of the call, or the moment the news stopped.
-  const at = ended ? (call.endedAt ?? tick) : quiet ? Math.min(tick, quietSince ?? tick) : tick;
+  const at = ended ? (call.endedAt ?? tick) : sessionClock(call, tick, staleSince);
   const still = ended || quiet;
   // With no news, the last of the three rows says so: the band keeps its height when a link flaps.
   const slots = current ? slotsOf(current, quiet ? SLOTS - 1 : SLOTS) : [];
@@ -85,7 +91,7 @@ export function WorkBand({
               ))}
               {quiet && (
                 <li class="step step-note" data-field="last-signal">
-                  {words("work.lastSignal", { time: since(tick, quietSince) })}
+                  {words("work.lastSignal", { time: since(tick, newsAt) })}
                 </li>
               )}
             </ol>
@@ -121,6 +127,21 @@ export function WorkBand({
           </span>
           <span class="gone-text">
             {words("end.dropped")}
+            {turn.request && (
+              <>
+                : <i class="request-inline">{turn.request}</i>
+              </>
+            )}
+          </span>
+        </p>
+      ))}
+      {unknown.map((turn) => (
+        <p key={turn.id} class="work-line" data-unknown={turn.id}>
+          <span class="when">
+            <DotMark />
+          </span>
+          <span class="gone-text">
+            {words("end.droppedUnknown")}
             {turn.request && (
               <>
                 : <i class="request-inline">{turn.request}</i>

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { IPC } from "../../src/shared/shell.js";
 import { launch, pair, type Rig } from "./harness.js";
 
 let rig: Rig;
@@ -394,6 +395,55 @@ test("ends a call left open by an earlier run before it blocks the next one", as
   await expect.poll(() => rig.gateway.calls.get(leftover)?.state).toBe("ended");
 });
 
+test("a panel page loaded again is told that its window is up and how much room it has", async () => {
+  const panel = await pairedPanel();
+  type State = { panelVisible: boolean; panelRoom?: number };
+  const told = () =>
+    panel.evaluate(async () => {
+      const shell = (window as unknown as { raviShell: { getState(): Promise<State> } }).raviShell;
+      const state = await shell.getState();
+      return {
+        visible: state.panelVisible,
+        room: state.panelRoom,
+        style: document.documentElement.style.getPropertyValue("--panel-room"),
+      };
+    });
+  // The window never grows past the end of the screen: from its top edge, 14 px in, to 4 px short of it.
+  const area = await rig.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
+  const room = Math.min(640, area.height - 18);
+  // Paired through the settings window, the panel has not been asked for yet.
+  expect(await told()).toEqual({ visible: false, room, style: `${room}px` });
+  await panel.evaluate(() =>
+    (window as unknown as { raviShell: { showPanel(): Promise<void> } }).raviShell.showPanel(),
+  );
+  expect(await told()).toEqual({ visible: true, room, style: `${room}px` });
+  // Loaded again with the window already up: no "shown" comes, so the state has to say it.
+  await panel.reload();
+  await expect(root(panel)).toHaveAttribute("data-sessions", "ready");
+  expect(await told()).toEqual({ visible: true, room, style: `${room}px` });
+  const bounds = await rig.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("/panel.html"));
+    return window?.getBounds();
+  });
+  expect(bounds && bounds.y + bounds.height).toBeLessThanOrEqual(area.y + area.height - 4);
+});
+
+test("forgetting the key first ends what the server still holds open, whatever the panel believes", async () => {
+  await pairedPanel();
+  // Open on the server and over for the page: a hang-up the server never heard. The panel says
+  // there is no call, and after this the only key that could end it is gone.
+  const stray = rig.gateway.openCall("casa");
+  const settings = await rig.settings();
+  await settings.locator('[role="tab"][data-tab="audio"]').click();
+  await settings.locator('[role="tab"][data-tab="pairing"]').click();
+  await settings.locator('[data-action="forget"]').click();
+  await settings.locator('[data-action="forget-confirm"]').click();
+  await expect(settings.locator("[data-panel]")).toHaveAttribute("data-paired", "false");
+  expect(rig.gateway.calls.get(stray)?.state).toBe("ended");
+  // Ended with the key that was in use, sent by the shell.
+  expect(rig.gateway.requestsTo("/api/v1/voice/calls/end").at(-1)?.authorization).toBe(`Bearer ${rig.gateway.key}`);
+});
+
 test("quitting during a call ends it on the server first, whichever way the app is quit", async () => {
   await liveCall();
   const call = rig.gateway.call.id;
@@ -402,6 +452,45 @@ test("quitting during a call ends it on the server first, whichever way the app 
   await rig.app.evaluate(({ app }) => app.quit());
   await closed;
   expect(rig.gateway.calls.get(call)?.state).toBe("ended");
+});
+
+test("a page that refuses to go cannot keep the app from quitting", async () => {
+  await liveCall();
+  const call = rig.gateway.call.id;
+  const settings = await rig.settings();
+  // A page that answers "stay" when it is asked to close. A page is only heard on that after
+  // someone has used it, hence the click.
+  await settings.locator('[role="tab"][data-tab="audio"]').click();
+  await settings.evaluate(() => {
+    window.addEventListener("beforeunload", (event) => {
+      event.preventDefault();
+      event.returnValue = true;
+    });
+  });
+  const closed = rig.app.waitForEvent("close", { timeout: 10_000 });
+  await rig.app.evaluate(({ app }) => app.quit());
+  await closed;
+  expect(rig.gateway.calls.get(call)?.state).toBe("ended");
+});
+
+test("a report from the panel that arrives after the panel is gone is dropped", async () => {
+  await liveCall();
+  // What a quit during a call can do: the page was told to hang up and reports its call ended,
+  // and the window is gone by the time that report is read. Unheard, it used to throw, and an
+  // error thrown there puts a system alert in the way of the quit.
+  const thrown = await rig.app.evaluate(({ BrowserWindow, ipcMain }, channel) => {
+    const panel = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("/panel.html"));
+    if (!panel) return "no panel";
+    const sender = panel.webContents;
+    panel.destroy();
+    try {
+      ipcMain.emit(channel, { sender }, { phase: "idle", session: "", muted: false, approvals: 0, working: false });
+      return "";
+    } catch (error) {
+      return String(error);
+    }
+  }, IPC.reportCall);
+  expect(thrown).toBe("");
 });
 
 test("a crash of the page that held the call ends it on the server and brings the panel back", async () => {

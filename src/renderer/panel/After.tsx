@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { clock } from "../../core/budget.js";
-import { activeTurns, type CallView, latestResult } from "../../core/view.js";
+import { type ApprovalView, answersOut, type CallView, latestResult, takenTurns } from "../../core/view.js";
 import { endWords, failureWords, type WordKey } from "../lib/words.js";
 import { estimate, rich } from "./format.js";
 import { PlainHeader } from "./Header.js";
@@ -158,13 +158,25 @@ const SESSION_GOES_ON = new Set([
   "sideband_closed",
 ]);
 
+/** What to say of a request by the answers that left with no word back: one of them may have counted. */
+const SENT_NOTE: Record<"approve" | "deny" | "both", WordKey> = {
+  approve: "end.sentApprove",
+  deny: "end.sentDeny",
+  both: "end.sentBoth",
+};
+
 /** The call is over: why, what it took, and what the session was still doing. */
 export function Ended({ env, call }: { env: Env; call: CallView }) {
   const { app, words, language } = env;
   const budget = app.budget.value;
-  const working = activeTurns(call).length > 0;
+  // What only waited in the call's queue is not known to be the session's work.
+  const working = takenTurns(call).length > 0;
   // A request nobody answered: the session is not working, it waits.
   const asked = call.approvals.find((item) => item.status === "open");
+  // One the person did answer, with no word back before the end: neither answered nor unanswered.
+  const sent = call.approvals.find((item) => item.status === "sent");
+  // One whose answer the server refused after the end because the request was no longer open.
+  const gone = call.approvals.find((item) => item.status === "gone");
   const goesOn = call.endedByYou === true || SESSION_GOES_ON.has(call.endReason ?? "");
   const result = latestResult(call);
   const settled = useSettled(env);
@@ -173,11 +185,13 @@ export function Ended({ env, call }: { env: Env; call: CallView }) {
     call.endReason === "ended" && !call.endedByYou ? words("end.byServer") : endWords(words, call.endReason);
   const about: WordKey | null = asked
     ? "end.waitsForYou"
-    : working
-      ? goesOn
-        ? "end.workContinues"
-        : "end.workUnknown"
-      : null;
+    : sent
+      ? "end.answerSent"
+      : working
+        ? goesOn
+          ? "end.workContinues"
+          : "end.workUnknown"
+        : null;
   const line = about ? rich(words(about), { session: <code>{call.session}</code> }) : plain;
   const long = isLongLine(about ? words(about, { session: call.session }) : plain);
   return (
@@ -214,16 +228,9 @@ export function Ended({ env, call }: { env: Env; call: CallView }) {
         ended
         endNote={asked ? undefined : words(goesOn ? "end.workNote" : "end.workNoteUnknown")}
       />
-      {asked && (
-        <section class="asked part" data-asked={asked.id}>
-          <span class="label">{words("label.session")}</span>
-          <p class="asked-title">
-            <b>{call.session}</b> {asked.title || words("approval.asks")}
-          </p>
-          <pre class="asked-text">{asked.text}</pre>
-          <p class="asked-note">{words("end.askNote")}</p>
-        </section>
-      )}
+      {asked && <Asked env={env} call={call} item={asked} note={words("end.askNote")} />}
+      {sent && <Asked env={env} call={call} item={sent} note={words(SENT_NOTE[answersOut(sent) ?? "approve"])} />}
+      {gone && <Asked env={env} call={call} item={gone} note={words("end.goneNote")} />}
       {result && <Result env={env} turn={result} session={call.session} />}
       <div class="controls part">
         <button
@@ -251,5 +258,23 @@ export function Ended({ env, call }: { env: Env; call: CallView }) {
         </button>
       </div>
     </>
+  );
+}
+
+/** A request the call ended on: what it asked, and what became of it as far as this Mac knows. */
+function Asked({ env, call, item, note }: { env: Env; call: CallView; item: ApprovalView; note: string }) {
+  const { words } = env;
+  return (
+    <section class="asked part" data-asked={item.id} data-status={item.status}>
+      <span class="label">{words("label.session")}</span>
+      <p class="asked-title">
+        <b>{call.session}</b> {item.title || words("approval.asks")}
+        {item.from && <> {words("approval.from", { agent: item.from })}</>}
+      </p>
+      <pre class="asked-text">{item.text}</pre>
+      <p class="asked-note" data-field="asked-note">
+        {note}
+      </p>
+    </section>
   );
 }

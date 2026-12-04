@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { type CallView, emptyCall, type TurnView } from "../../src/core/view.js";
-import { factsOf, SAMPLE_MS, Timeline, WINDOW_MS, xOf } from "../../src/renderer/panel/timeline.js";
+import {
+  factsOf,
+  lastNewsAt,
+  SAMPLE_MS,
+  sessionClock,
+  Timeline,
+  WINDOW_MS,
+  xOf,
+} from "../../src/renderer/panel/timeline.js";
 
 const T0 = 1_800_000_000_000;
 
@@ -226,5 +234,58 @@ describe("xOf", () => {
     expect(xOf(T0, T0, 200)).toBe(200);
     expect(xOf(T0 - WINDOW_MS, T0, 200)).toBe(0);
     expect(xOf(T0 - WINDOW_MS / 2, T0, 200)).toBe(100);
+  });
+});
+
+describe("news from the session", () => {
+  it("keeps the session's clocks running while only the audio link is down", () => {
+    // Wi-Fi dropped the voice; the event stream, by another road, is fine and brought a step 7 s ago.
+    const view = live({ phase: "reconnecting", link: "lost", lastEventAt: T0 + 12_000 });
+    const timeline = new Timeline();
+    timeline.note(T0, live());
+    timeline.note(T0 + 5000, live({ phase: "reconnecting", link: "lost" }));
+    expect(factsOf(view)).toMatchObject({ linkDown: true, stale: false });
+    expect(sessionClock(view, T0 + 19_000, timeline.since("stale"))).toBe(T0 + 19_000);
+    // And the last signal is the last event, not the moment the audio went.
+    expect(lastNewsAt(view, timeline.since("stale"))).toBe(T0 + 12_000);
+  });
+
+  it("stops them where the stream stopped, and dates the last signal from there", () => {
+    const timeline = new Timeline();
+    timeline.note(T0, live({ lastEventAt: T0 }));
+    const down = live({ streamUp: false, lastEventAt: T0 + 4000 });
+    timeline.note(T0 + 10_000, down);
+    expect(sessionClock(down, T0 + 30_000, timeline.since("stale"))).toBe(T0 + 10_000);
+    expect(lastNewsAt(down, timeline.since("stale"))).toBe(T0 + 10_000);
+    // Never ahead of the clock that reads it.
+    expect(sessionClock(down, T0 + 9000, timeline.since("stale"))).toBe(T0 + 9000);
+  });
+
+  it("dates the last signal from what arrived last when two causes overlap", () => {
+    const timeline = new Timeline();
+    timeline.note(T0, live());
+    // Stream down at 0:10, audio down at 0:50, stream back at 0:55.
+    timeline.note(T0 + 10_000, live({ streamUp: false }));
+    timeline.note(T0 + 50_000, live({ streamUp: false, phase: "reconnecting", link: "lost" }));
+    const back = live({ phase: "reconnecting", link: "lost", lastEventAt: T0 + 55_000 });
+    timeline.note(T0 + 55_000, back);
+    expect(factsOf(back)).toMatchObject({ quiet: true, stale: false });
+    expect(lastNewsAt(back, timeline.since("stale"))).toBe(T0 + 55_000);
+    expect(sessionClock(back, T0 + 58_000, timeline.since("stale"))).toBe(T0 + 58_000);
+  });
+});
+
+describe("when this Mac's clock is set back", () => {
+  it("starts the strips again from the new time, instead of standing empty until the old one comes round", () => {
+    const timeline = new Timeline();
+    run(timeline, 0, 10_000, live(), () => ({ you: 0.5, ravi: 0 }));
+    expect(timeline.samples(T0 + 10_000).length).toBeGreaterThan(150);
+    // A minute back: every sample on the strip is now dated in the future.
+    run(timeline, -60_000, -50_000, live(), () => ({ you: 0.5, ravi: 0 }));
+    const samples = timeline.samples(T0 - 50_000);
+    expect(samples.length).toBeGreaterThan(150);
+    expect(samples.every((sample) => sample.t <= T0 - 50_000)).toBe(true);
+    // Nothing from the time that no longer exists is left to come back later.
+    expect(timeline.samples(T0 + 10_000).every((sample) => sample.t <= T0 - 50_000)).toBe(true);
   });
 });

@@ -13,6 +13,7 @@ import {
   powerSaveBlocker,
   protocol,
   safeStorage,
+  screen,
   session,
   shell,
   systemPreferences,
@@ -29,8 +30,9 @@ import {
 } from "../shared/shell.js";
 import { appMenuTemplate } from "./app-menu.js";
 import { callLive, callOpen, IDLE_BADGE, sanitizeBadge } from "./badge.js";
-import { endDeviceCalls, type Fetcher, findServer } from "./gateway.js";
+import { type Fetcher, findServer } from "./gateway.js";
 import { MenuBar } from "./menu-bar.js";
+import { OpenCalls } from "./open-calls.js";
 import { checkPairing, forgetDevice, type PairingDeps, pairDevice } from "./pairing.js";
 import { Panel } from "./panel.js";
 import { createAppHandler } from "./relay.js";
@@ -135,8 +137,14 @@ async function start(): Promise<void> {
     onMoved: (position) => settings.save({ panelPosition: position }),
     onAnchor: () => broadcast(),
     onVisibility: () => undefined,
+    onRoom: () => broadcast(),
     onGone: () => panelGone(),
   });
+  // A display plugged in or taken away, a resolution, the Dock: the panel may have less screen now.
+  const screenChanged = () => panel?.screenChanged();
+  screen.on("display-metrics-changed", screenChanged);
+  screen.on("display-added", screenChanged);
+  screen.on("display-removed", screenChanged);
   menuBar = new MenuBar({
     resourcesDir: join(app.getAppPath(), "resources"),
     language: () => settings.get().language,
@@ -170,48 +178,45 @@ app.on("activate", () => {
  * heard that the call ended, or before it has waited as long as it reasonably can.
  */
 app.on("before-quit", (event) => {
-  if (readyToQuit) {
-    panel?.destroy();
-    return;
-  }
+  if (readyToQuit) return;
   event.preventDefault();
   // Asked twice (a second Cmd+Q, a logout on top of a quit): still one way out.
   if (closingDown) return;
-  closingDown = closeDown().finally(() => {
-    readyToQuit = true;
-    app.quit();
-  });
+  closingDown = closeDown().finally(leave);
 });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 
-async function closeDown(): Promise<void> {
-  if (!callOpen(badge)) return;
-  // While it was still connecting the server may open the call after the first look: look again.
-  const rounds = badge.phase === "starting" ? 3 : 1;
-  panel?.send({ type: "hang-up" });
-  await Promise.race([endOpenCalls(rounds), sleep(QUIT_WAIT_MS)]);
+/**
+ * The way out, once the server was asked. Left to itself, a quit asks each window to close and
+ * waits for its page to agree, and a page that refuses, or that no longer answers, keeps the app
+ * running. Nothing a page could say matters by now, so none is asked: the windows are destroyed,
+ * which leaves the quit nothing to wait for.
+ *
+ * A page may still have a message on its way when its window goes (the panel reports its call
+ * ended, after the hang-up it was just asked for). Those are dropped where they arrive.
+ */
+function leave(): void {
+  readyToQuit = true;
+  panel?.destroy();
+  for (const window of BrowserWindow.getAllWindows()) window.destroy();
+  app.quit();
+}
+
+function closeDown(): Promise<void> {
+  return openCalls.beforeQuit();
 }
 
 /**
- * Ends this device's calls from here, with the stored key. For when the panel cannot be trusted
- * to. A call that was still connecting may only show up on the server a moment later, hence the
- * rounds; `stop` ends them early (a new call must not be taken for a leftover).
+ * What this device may have open on the server. It is not the page's word alone that decides
+ * whether to look: a call hung up while the server could not be told is over for the page.
  */
-async function endOpenCalls(rounds = 1, stop: () => boolean = () => false): Promise<void> {
-  const serverUrl = settings.get().serverUrl;
-  const key = await keys.keyFor(serverUrl);
-  if (!key) return;
-  for (let round = 0; round < rounds; round++) {
-    if (round > 0) await sleep(600);
-    if (stop()) return;
-    const result = await endDeviceCalls(fetcher, serverUrl, key);
-    if (!result.reached) return;
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const openCalls = new OpenCalls({
+  fetcher,
+  serverUrl: () => settings.get().serverUrl,
+  keyFor: (serverUrl) => keys.keyFor(serverUrl),
+  hangUp: () => panel?.send({ type: "hang-up" }),
+  waitMs: QUIT_WAIT_MS,
+});
 
 // ---------------------------------------------------------------------------
 // State
@@ -230,6 +235,8 @@ function state(): ShellState {
     platform: process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "win32" : "linux",
     dark: nativeTheme.shouldUseDarkColors,
     panelAnchor: panel?.anchor ?? "top",
+    panelVisible: panel?.visible ?? false,
+    panelRoom: panel?.room,
   };
 }
 
@@ -371,6 +378,7 @@ function onBadge(next: CallBadge): void {
   const wasLive = callLive(badge);
   const live = callLive(next);
   badge = next;
+  openCalls.note(next);
   menuBar?.update(next);
   // While a call is open the panel cannot take the keyboard from what the person is typing in.
   panel?.setKeyboard(!callOpen(next));
@@ -391,10 +399,8 @@ function onBadge(next: CallBadge): void {
  * the server, and the menu bar still shows it: clear one and end the other.
  */
 function panelGone(): void {
-  const open = callOpen(badge);
+  openCalls.pageGone();
   onBadge(IDLE_BADGE);
-  // The page comes back and may be calling again by the second look.
-  if (open) void endOpenCalls(2, () => callOpen(badge));
 }
 
 // ---------------------------------------------------------------------------
@@ -418,12 +424,8 @@ function registerIpc(): void {
       clear: () => keys.clear(),
     },
     settings: { get: () => settings.get(), save: (patch) => settings.save(patch) },
-    // A call in progress belongs to the key in use now: it is ended before that key goes.
-    endOpenCalls: async () => {
-      if (!callOpen(badge)) return;
-      panel?.send({ type: "hang-up" });
-      await Promise.race([endOpenCalls(badge.phase === "starting" ? 2 : 1), sleep(QUIT_WAIT_MS)]);
-    },
+    // Whatever is open belongs to the key in use now: it is ended before that key goes.
+    endOpenCalls: () => openCalls.beforeKeyChange(),
   };
 
   handle(IPC.getState, () => state());
@@ -484,7 +486,7 @@ function registerIpc(): void {
   handle(IPC.hidePanel, () => panel?.hide());
 
   handle(IPC.resizePanel, (event, size) => {
-    if (!panel || event.sender !== panel.window.webContents) return;
+    if (!panel?.holds(event.sender)) return;
     const { width, height } = (size ?? {}) as { width?: unknown; height?: unknown };
     if (typeof width === "number" && typeof height === "number") panel.resize({ width, height });
   });
@@ -501,7 +503,7 @@ function registerIpc(): void {
   handle(IPC.quit, () => app.quit());
 
   ipcMain.on(IPC.reportCall, (event, next) => {
-    if (!panel || event.sender !== panel.window.webContents) return;
+    if (!panel?.holds(event.sender)) return;
     onBadge(sanitizeBadge(next));
   });
 }

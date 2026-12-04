@@ -1,5 +1,6 @@
 import type { MenuItemConstructorOptions } from "electron";
 import { describe, expect, it } from "vitest";
+import { clock } from "../../src/core/budget.js";
 import { appMenuTemplate } from "../../src/main/app-menu.js";
 import { callLive, callOpen, IDLE_BADGE, sanitizeBadge, trayGlyph, trayTitle } from "../../src/main/badge.js";
 
@@ -58,6 +59,16 @@ describe("what a window reports about its call", () => {
     // A started second still counts, as on the panel: 4:30 and a bit left reads 4:31.
     expect(trayTitle({ ...asked, approvalDue: at + 270_400 }, at, "pt-BR")).toBe("aprovar 4:31");
     expect(trayTitle({ ...live, phase: "ended" }, at, "pt-BR")).toBe("");
+  });
+
+  it("writes time in the menu bar as the panel writes it, past the hour too", () => {
+    const at = 10_000_000;
+    const long = { ...IDLE_BADGE, phase: "live" as const, session: "main", startedAt: at - 3_725_000 };
+    expect(trayTitle(long, at, "pt-BR")).toBe(clock(3725));
+    expect(trayTitle(long, at, "pt-BR")).toBe("1:02:05");
+    expect(trayTitle({ ...long, muted: true }, at, "en")).toBe("muted 1:02:05");
+    const asked = { ...long, approvals: 1, approvalDue: at + 3_600_400 };
+    expect(trayTitle(asked, at, "pt-BR")).toBe("aprovar 1:00:01");
   });
 
   it("is drawn in the menu bar as what the title beside it says", () => {

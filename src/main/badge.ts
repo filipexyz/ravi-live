@@ -1,3 +1,4 @@
+import { clock } from "../core/budget.js";
 import type { CallBadge, Language } from "../shared/shell.js";
 
 export const IDLE_BADGE: CallBadge = { phase: "idle", session: "", muted: false, approvals: 0, working: false };
@@ -43,13 +44,13 @@ export function trayTitle(badge: CallBadge, now: number, language: Language): st
   if (badge.phase === "starting") return words.connecting;
   if (!callLive(badge)) return "";
   if (badge.approvals > 0) {
-    // Time left is counted up, as the panel counts it: read at the same moment, the two say the same.
-    const left = badge.approvalDue === undefined ? "" : ` ${minutes(Math.ceil((badge.approvalDue - now) / 1000))}`;
+    // Time left is counted up and written as the panel writes it: read at the same moment, the two say the same.
+    const left = badge.approvalDue === undefined ? "" : ` ${clock(Math.ceil((badge.approvalDue - now) / 1000))}`;
     return `${words.approve}${left}`;
   }
   if (badge.phase === "reconnecting") return words.reconnecting;
-  const clock = badge.startedAt === undefined ? "" : minutes((now - badge.startedAt) / 1000);
-  return badge.muted ? `${words.muted} ${clock}`.trim() : clock;
+  const time = badge.startedAt === undefined ? "" : clock((now - badge.startedAt) / 1000);
+  return badge.muted ? `${words.muted} ${time}`.trim() : time;
 }
 
 /** The drawings the menu-bar item has, each one `resources/tray/<glyph>Template.png` and its `@2x`. */
@@ -67,9 +68,4 @@ export function trayGlyph(badge: CallBadge): TrayGlyph {
   if (badge.approvals > 0) return "attention";
   if (badge.phase === "reconnecting") return "link";
   return badge.muted ? "muted" : "call";
-}
-
-function minutes(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
