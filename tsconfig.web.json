@@ -8,6 +8,8 @@
   },
   "include": [
     "src/core/**/*.ts",
+    "src/demo/**/*.ts",
+    "src/demo/**/*.tsx",
     "src/renderer/**/*.ts",
     "src/renderer/**/*.tsx",
     "src/shared/**/*.ts",

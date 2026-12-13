@@ -1,0 +1,127 @@
+/*
+ * The page behind the panel. For now a plain backdrop that proves the panel stays readable over
+ * anything: strong colour, a sheet of dense small text and a dark terminal, right where it sits.
+ */
+html,
+body {
+  height: 100%;
+}
+body {
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+.desk {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+:root[data-theme="dark"] .desk {
+  background:
+    radial-gradient(circle at 1230px 560px, #eadfcb 0 250px, transparent 251px),
+    radial-gradient(circle at 1010px 250px, #a3263c 0 210px, transparent 211px),
+    radial-gradient(circle at 1420px 40px, #19a3a8 0 240px, transparent 241px),
+    radial-gradient(circle at 300px 900px, #8b3041 0 430px, transparent 431px),
+    linear-gradient(165deg, #0d2a33 0%, #12251f 50%, #261812 100%);
+}
+:root[data-theme="light"] .desk {
+  background:
+    radial-gradient(circle at 1230px 560px, #14404a 0 250px, transparent 251px),
+    radial-gradient(circle at 1010px 250px, #e2606f 0 210px, transparent 211px),
+    radial-gradient(circle at 1420px 40px, #f2c230 0 240px, transparent 241px),
+    radial-gradient(circle at 300px 900px, #d9828a 0 430px, transparent 431px),
+    linear-gradient(165deg, #d6e6e8 0%, #ece6d8 50%, #f3dfc8 100%);
+}
+
+/* A sheet of small black text on white, in both themes: the worst thing to read through. */
+.sheet {
+  position: absolute;
+  right: 250px;
+  top: 0;
+  width: 330px;
+  height: 250px;
+  padding: 18px 22px;
+  background: #ffffff;
+  color: #1d1c18;
+  font: 400 11px / 15px var(--sans);
+  overflow: hidden;
+}
+.sheet b {
+  display: block;
+  font: 600 12px / 18px var(--sans);
+}
+.sheet p + p {
+  margin-top: 6px;
+}
+.term {
+  position: absolute;
+  right: 0;
+  top: 300px;
+  width: 300px;
+  height: 330px;
+  padding: 12px 14px;
+  background: #0b0d10;
+  color: #c9d1d6;
+  font: 400 11px / 16px var(--mono);
+  white-space: pre-wrap;
+  overflow: hidden;
+}
+.term .ok {
+  color: #9ccb8b;
+}
+.term .dim {
+  color: #7c8a93;
+}
+
+/* The panel's place: 14 px from the corner of the edge it holds, as the app puts it. */
+.slot {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+}
+.desk[data-anchor="bottom"] .slot {
+  top: auto;
+  bottom: 14px;
+}
+
+.switch {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  width: 420px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 3px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(16, 17, 18, 0.78);
+  font: 500 11px / 18px var(--mono);
+}
+.desk[data-anchor="bottom"] .switch {
+  bottom: auto;
+  top: 12px;
+}
+.switch a {
+  color: rgba(255, 255, 255, 0.8);
+  text-decoration: none;
+  padding: 0 5px;
+  border-radius: 4px;
+}
+.switch a:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.switch a[aria-current="true"] {
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+}
+.switch a:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.switch hr {
+  width: 100%;
+  height: 0;
+  margin: 3px 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}

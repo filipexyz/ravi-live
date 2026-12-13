@@ -1,0 +1,6 @@
+<!-- A call is on: sound between the brackets, three bars about one mid-line. Not on a baseline: that is a chart. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 22 18" fill="#000">
+  <path d="M2 2h4v1.5H3.5v11H6V16H2z"/>
+  <path d="M20 2h-4v1.5h2.5v11H16V16h4z"/>
+  <path d="M7 7h2v4H7zM10 5h2v8h-2zM13 6h2v6h-2z"/>
+</svg>

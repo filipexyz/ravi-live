@@ -28,6 +28,8 @@ export class FakeTrack extends EventTarget {
   enabled = true;
   readyState: "live" | "ended" = "live";
   copies: FakeTrack[] = [];
+  /** The device id it was asked for, when one was. */
+  device = "";
   constructor(readonly label = "MacBook Pro Microphone") {
     super();
   }
@@ -180,6 +182,8 @@ export class FakeMedia {
   micRequests: MediaStreamConstraints[] = [];
   /** Per request: an error to throw, or nothing to hand over a microphone. */
   micResults: Array<Error | null> = [];
+  /** Per request: something to wait for before the microphone answers, or nothing. */
+  micWaits: Array<Promise<void> | null> = [];
   nextPeer: Partial<Pick<FakePeer, "afterAnswer">> = {};
 
   deps(): MediaDeps {
@@ -187,8 +191,12 @@ export class FakeMedia {
       getUserMedia: async (constraints: MediaStreamConstraints) => {
         this.micRequests.push(constraints);
         const result = this.micResults.shift() ?? null;
+        await (this.micWaits.shift() ?? null);
         if (result) throw result;
-        const stream = new FakeStream([new FakeTrack()]);
+        const track = new FakeTrack();
+        const wanted = (constraints.audio as { deviceId?: { exact?: string } } | undefined)?.deviceId?.exact;
+        track.device = wanted ?? "";
+        const stream = new FakeStream([track]);
         this.streams.push(stream);
         return stream;
       },
@@ -231,9 +239,14 @@ export class FakeCall implements VoiceCallLike {
   readonly id: string;
   readonly info: StartedCallInfo;
   log: string[] = [];
-  connectResults: Array<Error | { sdpAnswer: string | null }> = [];
+  connectResults: Array<Error | { sdpAnswer: string | null } | Promise<{ sdpAnswer: string | null }>> = [];
+  endError: Error | null = null;
   cancelError: Error | null = null;
   denyError: Error | null = null;
+  /** What the server says a refusal became. Nothing: it left it out, as an older server does. */
+  denyDecision: string | null = null;
+  /** Something to wait for before the server answers a refusal. */
+  denyWait: Promise<void> | null = null;
   private listeners = new Set<(event: VoiceEventLike) => void>();
   private seq = 0;
   private finish: () => void = () => undefined;
@@ -281,18 +294,21 @@ export class FakeCall implements VoiceCallLike {
   }
   async deny(approvalId: string): Promise<unknown> {
     this.log.push(`deny:${approvalId}`);
+    await this.denyWait;
     if (this.denyError) throw this.denyError;
-    return {};
+    return this.denyDecision ? { decision: this.denyDecision } : {};
   }
   async connect(offer?: string): Promise<{ sdpAnswer?: string | null }> {
     this.log.push(`connect:${offer ?? ""}`);
     const result = this.connectResults.shift() ?? { sdpAnswer: "answer-again" };
     if (result instanceof Error) throw result;
-    return result;
+    return await result;
   }
   async end(): Promise<unknown> {
     this.log.push("end");
+    // Like the kit: the stream is closed first, whatever the server then answers.
     this.finish();
+    if (this.endError) throw this.endError;
     return {};
   }
 }
@@ -307,7 +323,14 @@ export class FakeVoice {
   shown: Array<Error | { state: string; endedReason?: string }> = [];
   approvals: Array<{ call: string; approval: string; options: Record<string, unknown> }> = [];
   approveError: Error | null = null;
+  /** What the server says the approval became: "approved", or "pending" when it has not decided yet. */
+  approveDecision = "approved";
+  /** Something to wait for before the server answers an approval. */
+  approveWait: Promise<void> | null = null;
   profileList = [{ id: "default", maxCallMinutes: 30, maxCallCostUsd: 2, maxDailyCostUsd: 10 }];
+  /** Per request for the profiles: an error to throw first. */
+  profileErrors: Error[] = [];
+  profileAsks = 0;
 
   api(): VoiceApi {
     return {
@@ -319,7 +342,12 @@ export class FakeVoice {
         this.calls.push(call);
         return call;
       },
-      profiles: async () => ({ profiles: this.profileList }),
+      profiles: async () => {
+        this.profileAsks += 1;
+        const error = this.profileErrors.shift();
+        if (error) throw error;
+        return { profiles: this.profileList };
+      },
       client: {
         voice: {
           calls: {
@@ -335,8 +363,9 @@ export class FakeVoice {
             },
             approve: async (call, approval, options) => {
               this.approvals.push({ call, approval, options });
+              await this.approveWait;
               if (this.approveError) throw this.approveError;
-              return { decision: "approved" };
+              return { decision: this.approveDecision };
             },
           },
         },

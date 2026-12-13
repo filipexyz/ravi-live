@@ -1,0 +1,1540 @@
+/*
+ * The panel. One margin column of small labels (--col), one content column, hairlines between
+ * parts. Speech is the serif, the session's work is the mono on a tinted band, the rest is the
+ * sans. Heights snap: nothing here animates a size.
+ *
+ * A name the settings window also uses is held to the panel with :where(.panel), which weighs
+ * nothing in the cascade: on the web the two are shown on one page, each with its own sheet.
+ */
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+/* Clipped, not hidden: nothing may scroll the panel inside its window, not even a focus. */
+body {
+  overflow: clip;
+}
+
+.panel {
+  width: 440px;
+  /* Never above 640 px, and never above the room its window has on the screen (--panel-room). */
+  max-height: min(640px, var(--panel-room, 640px));
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  color: var(--ink);
+  background: var(--glass);
+  font: 400 var(--t-work) / 17px var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+/* The fixed block sits on the edge the window holds; the flow grows away from it. */
+.panel[data-anchor="bottom"] {
+  flex-direction: column-reverse;
+}
+/*
+ * On a page the panel makes its own glass: blur(48px) saturate(1.5) under the tint. The blur is
+ * laid as four layers of 24 px, one over the other, which add up to the same 48: a wide pass
+ * leaves a band of the page sharp along the panel's edges on a dense screen, and small text
+ * there could be read through it. The standard property comes after the prefixed one: written
+ * the other way round, the web build keeps only the prefixed one, and Chromium does not blur.
+ */
+.glass {
+  display: none;
+}
+html[data-platform="web"] .panel {
+  position: relative;
+  isolation: isolate;
+  border-radius: 14px;
+  background: none;
+  box-shadow: var(--shadow);
+}
+html[data-platform="web"] .glass {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+html[data-platform="web"] .glass-pass {
+  position: absolute;
+  inset: 0;
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+html[data-platform="web"] .glass-tint {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+/* On the Mac the window already blurs what is behind it. */
+html[data-platform="darwin"] .panel {
+  background: var(--glass-thin);
+}
+html[data-platform="linux"] .panel,
+html[data-platform="win32"] .panel {
+  background: var(--glass-solid);
+}
+
+.panel > :not(.glass) {
+  flex: none;
+}
+/*
+ * A hairline on the side that faces the edge the panel hangs from. Three parts take none,
+ * whichever way the panel stacks: they belong to the part next to them.
+ */
+.panel > .part:where(:not(.folded, .controls, .ask, .ask-next)) {
+  border-top: 1px solid var(--hair);
+}
+.panel[data-anchor="bottom"] > .part:where(:not(.folded, .controls, .ask, .ask-next)) {
+  border-top: 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.panel :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+.panel ::-webkit-scrollbar {
+  width: 8px;
+}
+.panel ::-webkit-scrollbar-thumb {
+  background: var(--hair-strong);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.mk {
+  flex: none;
+}
+
+/* The small label of the margin column. It sits on the line of the row it labels. */
+.label {
+  font-family: var(--sans);
+  font-size: var(--t-label);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+/* English labels run longer ("SESSION"): a little less air between the letters keeps the gutter. */
+:lang(en) .label {
+  letter-spacing: 0.02em;
+}
+.label.is-stop {
+  color: var(--stop);
+}
+
+:where(.panel) .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font: 600 var(--t-label) / 1 var(--sans);
+  white-space: nowrap;
+}
+.chip-stop {
+  background: var(--stop-fill);
+  color: var(--on-stop);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+/* Neutral and loud: a limit is close. Not a request, not a failure. */
+.chip-ink {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--t-meta);
+}
+.chip-mark {
+  background: var(--mark);
+  color: var(--on-mark);
+}
+
+:where(.panel) kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font: 500 var(--t-label) / 1 var(--sans);
+  color: var(--ink);
+  background: var(--button);
+  box-shadow: inset 0 0 0 1px var(--hair-strong);
+}
+:where(.panel) .keys {
+  display: inline-flex;
+  gap: 2px;
+  flex: none;
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  flex: none;
+  height: 26px;
+  padding: 0 9px 0 8px;
+  border-radius: 7px;
+  background: var(--button);
+  color: var(--ink);
+  font: 500 var(--t-work) / 1 var(--sans);
+  white-space: nowrap;
+}
+.btn:hover {
+  background: var(--button-hover);
+}
+.btn-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 16px;
+}
+.btn > .btn-text:only-child {
+  padding-left: 2px;
+}
+.btn-small {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+}
+/* Asked for and not there yet: the label says so, the button takes nothing. */
+.btn[data-pending="true"],
+.btn[data-pending="true"]:hover {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--hair-strong);
+  color: var(--ink-2);
+}
+/* It would do nothing now. Its place is kept. */
+.btn.is-idle,
+.btn.is-idle:hover {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--hair);
+  color: var(--ink-3);
+}
+.btn-quiet {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--hair-strong);
+}
+.btn-primary {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+.btn-primary:hover {
+  background: var(--ink);
+  opacity: 0.9;
+}
+/* The microphone is off: red, filled, and it says how to bring it back. */
+.btn-stop,
+.btn-stop:hover {
+  background: var(--stop-fill);
+  color: var(--on-stop);
+}
+/* The key sits straight on the red: a lighter chip under white letters would lose contrast. */
+.btn-stop kbd {
+  color: var(--on-stop);
+  background: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+/* Pressed in. */
+.btn-on,
+.btn-on:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.btn-end {
+  background: var(--stop-wash);
+  color: var(--stop);
+  font-weight: 600;
+}
+.btn-end:hover {
+  background: var(--stop-wash);
+  box-shadow: inset 0 0 0 1px var(--stop);
+}
+
+.ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--ink-2);
+}
+.ic:hover {
+  background: var(--button);
+  color: var(--ink);
+}
+.ic-stop,
+.ic-stop:hover {
+  background: var(--stop-fill);
+  color: var(--on-stop);
+}
+.ic-end,
+.ic-end:hover {
+  background: var(--stop-wash);
+  color: var(--stop);
+}
+
+/* ------------------------------------------------------------------- header */
+
+/* Words of different faces and sizes share one baseline; only chips and buttons are centred. */
+:where(.panel) .head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 36px;
+  padding: 0 7px 0 var(--pad);
+  line-height: 36px;
+  white-space: nowrap;
+}
+.head > .chip,
+.head > .ic {
+  align-self: center;
+}
+/* A tight header gives up, in this order: how long, the lesser number, the word of a healthy link. */
+.head[data-tight="1"] .drop-1,
+.head[data-tight="2"] .drop-1,
+.head[data-tight="2"] .drop-2,
+.head[data-tight="3"] .drop-1,
+.head[data-tight="3"] .drop-2,
+.head[data-tight="3"] .drop-3 {
+  display: none;
+}
+.head-name {
+  flex: 0 1 auto;
+  min-width: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 var(--t-answer) / 36px var(--mono);
+}
+.link {
+  display: flex;
+  align-items: baseline;
+  flex: none;
+  gap: 6px;
+  font: 500 var(--t-work) / 36px var(--sans);
+}
+.link > .chip {
+  align-self: center;
+}
+.link-word {
+  text-transform: lowercase;
+}
+.link-more {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+/* The link state as a chip: the dot and the words inside it. */
+.head > .chip[data-field="link"] {
+  gap: 6px;
+  padding: 0 7px;
+  font-size: var(--t-meta);
+}
+.link.is-stop {
+  color: var(--stop);
+  font-weight: 600;
+}
+.link.is-work {
+  color: var(--work);
+}
+.dot {
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dot[data-shape="hollow"] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.dot[data-shape="square"] {
+  border-radius: 1px;
+}
+.clock {
+  flex: none;
+  font: 600 var(--t-work) / 36px var(--sans);
+}
+.head-meta {
+  flex: none;
+  font: 400 var(--t-meta) / 36px var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.head .chip {
+  font-variant-numeric: tabular-nums;
+}
+.head .ic {
+  margin-left: -2px;
+}
+.head-title {
+  font: 600 var(--t-answer) / 36px var(--sans);
+}
+.head-sub {
+  font-size: var(--t-work);
+  color: var(--ink-2);
+}
+.head-host {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 var(--t-meta) / 36px var(--mono);
+  color: var(--ink-2);
+}
+
+/* -------------------------------------------------------------- instruments */
+
+.inst {
+  position: relative;
+  padding: 4px var(--pad);
+}
+.inst-row {
+  display: grid;
+  grid-template-columns: var(--col) 150px minmax(0, 1fr);
+  align-items: baseline;
+  height: 20px;
+  line-height: 20px;
+}
+/* "Now": one line down the right edge of the three strips. */
+.inst:not(.inst-plain):not(.inst-steps)::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  right: var(--pad);
+  width: 1px;
+  background: var(--ink-2);
+}
+:where(.panel) .strip {
+  display: block;
+  align-self: center;
+  width: 100%;
+  height: 16px;
+}
+.inst-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  height: 20px;
+}
+.inst-name > .chip {
+  align-self: center;
+}
+.device {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 20px;
+  margin-left: -5px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font: 400 var(--t-work) / 20px var(--sans);
+  color: var(--ink);
+}
+.device:hover,
+.device[aria-expanded="true"] {
+  background: var(--button);
+}
+/* The name gets the whole cell. The chevron shows over its end while the pointer is there. */
+.device > svg {
+  position: absolute;
+  right: 3px;
+  top: 5.5px;
+  color: var(--ink);
+  visibility: hidden;
+}
+.device:hover > svg,
+.device[aria-expanded="true"] > svg {
+  visibility: visible;
+}
+/* A long name is cut in the middle: its end is what tells two inputs of one device apart. */
+.device-label {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.device-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.device-tail {
+  flex: none;
+  white-space: pre;
+}
+.device:hover > .device-label,
+.device[aria-expanded="true"] > .device-label {
+  -webkit-mask-image: linear-gradient(to left, transparent 13px, #000 22px);
+  mask-image: linear-gradient(to left, transparent 13px, #000 22px);
+}
+/* A pointer target of 24 px in a row of 20: the spare room is taken from where nothing is pressed. */
+.device::after {
+  content: "";
+  position: absolute;
+  inset: var(--reach-up, 0) 0 var(--reach-down, 0);
+}
+.inst-row:first-child {
+  --reach-up: -4px;
+}
+.inst-row:nth-child(2) {
+  --reach-down: -4px;
+}
+/* Plain words: a chip here would push the device's name out of its cell. */
+.nosignal {
+  flex: none;
+  margin-right: 6px;
+  font: 500 var(--t-label) / 20px var(--sans);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.inst-state {
+  text-transform: lowercase;
+  font: 500 var(--t-work) / 20px var(--sans);
+  white-space: nowrap;
+}
+.inst-state.is-work {
+  color: var(--work);
+}
+
+/* The picker's two device rows: names only, the microphone is not open. */
+.inst-plain {
+  padding: 6px var(--pad);
+}
+.inst-plain .inst-row {
+  --reach-up: 0px;
+  --reach-down: 0px;
+  grid-template-columns: var(--col) minmax(0, 1fr);
+  height: 24px;
+  line-height: 24px;
+}
+.inst-plain .inst-name,
+.inst-plain .device {
+  height: 24px;
+  line-height: 24px;
+}
+.inst-plain .device > svg {
+  top: 7.5px;
+}
+
+/* Folded: both voices on one 12 px axis and the work as a line under it, right under the header. */
+.panel > .folded {
+  padding: 0 var(--pad) 6px;
+}
+.panel[data-anchor="bottom"] > .folded {
+  padding: 6px var(--pad) 0;
+}
+.folded .strip {
+  height: 15px;
+}
+
+/* ----------------------------------------------------------------- controls */
+
+.panel > .controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 10px;
+}
+/* The controls stay on the instruments' side. */
+.panel[data-anchor="bottom"] > .controls {
+  padding: 10px 10px 5px;
+}
+.slot-mute {
+  width: 194px;
+}
+.slot-hush {
+  width: 118px;
+}
+.slot-cancel {
+  width: 96px;
+  justify-content: center;
+}
+/* After a call the actions line up with what they act on: the content column. */
+.panel[data-view="ended"] > .controls,
+.panel[data-view="failed"] > .controls {
+  padding-top: 10px;
+  padding-left: calc(var(--pad) + var(--col) - 10px);
+  border-top: 1px solid var(--hair);
+}
+.panel[data-view="ended"][data-anchor="bottom"] > .controls,
+.panel[data-view="failed"][data-anchor="bottom"] > .controls {
+  padding-bottom: 10px;
+  border-top: 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+/* -------------------------------------------------------------- device menu */
+
+.menu {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 6px var(--pad) 8px;
+}
+/* While a request waits the list gives it room, down to two rows, and scrolls. */
+.panel[data-asking="true"] > .menu {
+  flex: 0 1 auto;
+  min-height: 62px;
+}
+.menu > .label {
+  line-height: 24px;
+}
+.menu-list {
+  max-height: 150px;
+  overflow-y: auto;
+  margin-left: -6px;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font: 400 var(--t-work) / 24px var(--sans);
+}
+.menu-item:hover {
+  background: var(--button);
+}
+.menu-item[aria-selected="true"] {
+  font-weight: 600;
+}
+.menu-check {
+  display: inline-flex;
+  flex: none;
+  width: 11px;
+}
+.menu-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------- notice and warning */
+
+.notice {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr) auto;
+  align-items: start;
+  padding: 5px 7px 5px var(--pad);
+}
+.notice > .label {
+  line-height: 26px;
+}
+.notice-text {
+  padding: 4.5px 8px 4.5px 0;
+  font: 400 var(--t-work) / 17px var(--sans);
+}
+
+.warn {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr) auto;
+  column-gap: 0;
+  align-items: start;
+  padding: 8px 10px 10px var(--pad);
+}
+.warn > .label {
+  line-height: 24px;
+}
+.warn-first {
+  grid-column: 2;
+  padding: 3px 10px 3px 0;
+  font: 600 var(--t-answer) / 18px var(--sans);
+}
+.warn[data-reduced="true"] {
+  padding-bottom: 8px;
+}
+.warn > .btn {
+  grid-column: 3;
+  grid-row: 1;
+}
+.warn-second {
+  grid-column: 2 / 4;
+  padding-right: 8px;
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--ink-2);
+}
+
+/* --------------------------------------------------------------- voice lane */
+
+/* Always the same height: one settled line, then room for a live line of two. */
+.voice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 20px 54px;
+  row-gap: 6px;
+  height: 107px;
+  padding: 12px 10px 0 var(--pad);
+}
+.line {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr);
+  align-items: baseline;
+  grid-column: 1;
+  min-width: 0;
+}
+.line::before {
+  content: attr(data-label);
+  grid-column: 1;
+  font: 600 var(--t-label) / 1 var(--sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.line > .text {
+  grid-column: 2;
+  min-width: 0;
+}
+.settled {
+  grid-row: 1;
+}
+.settled > .text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--t-settled) / 20px var(--serif);
+  color: var(--ink-2);
+}
+/* Before anything was said: how this works, in the settled line's place. */
+:where(.panel) .hint {
+  grid-row: 1;
+  align-self: end;
+}
+.hint > .text {
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--ink-2);
+}
+:where(.panel) .hint code,
+.report-line code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  font-style: normal;
+}
+.live {
+  grid-row: 2;
+  align-self: start;
+}
+.live > .text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 580 var(--t-live) / 27px var(--serif);
+  color: var(--ink);
+}
+.line[data-who="you"] > .text {
+  font-style: italic;
+}
+.line[data-who="you"] > .text::before {
+  content: "— ";
+}
+.live[data-who="you"] > .text {
+  font-weight: 480;
+}
+.live.long > .text {
+  font-size: var(--t-live-long);
+  line-height: 23px;
+}
+/* A stage direction: what the voice is doing when nothing said is on the line. */
+.live.state > .text {
+  font-weight: 380;
+  color: var(--ink);
+}
+.live.pending > .text {
+  font-style: italic;
+  font-weight: 480;
+}
+/* The resting state is the quietest of them. */
+.live.state[data-voice-state="listening"] > .text {
+  color: var(--ink-2);
+}
+/* Nobody hears anybody: as heavy as speech, so the lane does not look at rest. */
+.live.state[data-voice-state="reconnecting"] > .text {
+  font-weight: 580;
+}
+.br {
+  color: var(--ink-3);
+}
+.live.state[data-voice-state="reconnecting"] .br {
+  color: var(--ink-2);
+}
+.live.state.is-stop > .text,
+.live.state.is-stop .br {
+  color: var(--stop);
+}
+/* A block, so that "you are being heard" shows from across the desk. */
+.caret {
+  display: inline-block;
+  width: 9px;
+  height: 20px;
+  margin-left: 6px;
+  vertical-align: -3px;
+  background: var(--ink);
+  animation: blink 1.1s steps(1) infinite;
+}
+.voice-meta {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: start;
+  margin: 30px 0 0 var(--col);
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--ink-2);
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- work band */
+
+.panel > .work {
+  padding: 7px 10px 9px var(--pad);
+  background: var(--back-room);
+  color: var(--ink-machine);
+  font: 400 var(--t-work) / 20px var(--mono);
+}
+.work-head {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr) auto;
+  align-items: baseline;
+  height: 24px;
+  line-height: 24px;
+}
+.work-head > .btn {
+  align-self: center;
+}
+.request {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 10px;
+  font: italic 400 var(--t-answer) / 24px var(--serif);
+  color: var(--ink);
+}
+:where(.panel) .steps {
+  margin-top: 3px;
+}
+/*
+ * Held at the bottom the band stacks the other way, like the panel: its first row, with the
+ * button, stays next to the edge that does not move when a line is added.
+ */
+.panel[data-anchor="bottom"] > .work,
+.panel[data-anchor="bottom"] > .work > .turn {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.panel[data-anchor="bottom"] > .work .steps {
+  margin: 0 0 3px;
+}
+.step {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr);
+  align-items: baseline;
+  height: 20px;
+  line-height: 20px;
+}
+/* No news from the session: said in the last of the three rows, so the band keeps its height. */
+.step-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--t-meta) / 20px var(--sans);
+  color: var(--ink-2);
+}
+.when {
+  font-size: var(--t-label);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.what {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  padding-right: 8px;
+  white-space: nowrap;
+}
+.what > .mk {
+  align-self: center;
+  color: var(--work);
+}
+.what-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.is-done .what-text,
+.is-wait .what-text {
+  color: var(--ink-2);
+}
+.is-wait .mk {
+  color: var(--ink-2);
+}
+.is-running .what-text {
+  flex: none;
+  font-weight: 500;
+}
+.is-running > .when {
+  color: var(--work);
+}
+.cursor {
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 14px;
+  margin-left: -2px;
+  background: var(--work);
+  animation: blink 1.1s steps(1) infinite;
+}
+/* Last known, not live. */
+.cursor.is-still {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ink-2);
+  animation: none;
+}
+.raw {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--t-label);
+  color: var(--ink-2);
+}
+.work-line {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr);
+  align-items: baseline;
+  min-height: 20px;
+}
+.work-line > .when {
+  text-transform: lowercase;
+}
+.when > .mk {
+  vertical-align: -1px;
+}
+.work-line > .request {
+  line-height: 20px;
+}
+.work-line > .request::before {
+  content: "— ";
+}
+.work-line.is-stop,
+.work-line.is-stop .when {
+  color: var(--stop);
+}
+.gone-text {
+  padding: 1px 8px 1px 0;
+  line-height: 18px;
+}
+.request-inline {
+  font: italic 400 var(--t-answer) / 18px var(--serif);
+  color: var(--ink);
+}
+.work-note {
+  margin: 4px 8px 2px var(--col);
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--ink-2);
+}
+
+/* ------------------------------------------------- a request for permission */
+
+/*
+ * The one yellow thing: it needs a tap. The band is never squeezed: its text takes the whole
+ * lines the panel has left (the panel sets that) and scrolls past them, cut clean at a line.
+ */
+.panel > .ask {
+  display: flex;
+  flex-direction: column;
+  padding: 10px var(--pad) 0;
+  background: var(--mark);
+  color: var(--on-mark);
+}
+.ask :focus-visible {
+  outline-color: var(--on-mark);
+}
+.ask-head,
+.ask-next {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr) auto;
+  align-items: baseline;
+  flex: none;
+  height: 24px;
+  line-height: 24px;
+}
+.ask .label,
+.ask-next .label {
+  color: var(--on-mark-2);
+}
+/* The session's name gives way before the request's own title does. */
+.ask-title {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  padding-right: 10px;
+  font: 400 var(--t-work) / 24px var(--sans);
+  white-space: nowrap;
+}
+.ask-name {
+  flex: 0 1000 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 var(--t-work) / 24px var(--mono);
+}
+.ask-what {
+  flex: 0 1 auto;
+  min-width: 8ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Who asked through the session. It keeps its place when the line is short of room. */
+.ask-from {
+  flex: 0 2 auto;
+  min-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.ask-due {
+  padding: 0 5px;
+  border-radius: 4px;
+  font: 600 var(--t-due) / 22px var(--mono);
+  white-space: nowrap;
+}
+.ask-due.is-urgent,
+.ask-due.is-over {
+  background: var(--on-mark);
+  color: var(--mark);
+}
+.ask-due.is-over {
+  font: 600 var(--t-work) / 22px var(--sans);
+}
+.ask-text {
+  flex: none;
+  max-height: 138px;
+  overflow-y: auto;
+  margin: 5px 0 0 var(--col);
+  font: 500 var(--t-ask) / 23px var(--serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ask ::-webkit-scrollbar-thumb {
+  background-color: rgba(22, 19, 10, 0.5);
+}
+/* One height whatever the help line says: the two buttons never move. */
+.ask-row,
+.ask-done {
+  flex: none;
+  height: 52px;
+  margin-top: 6px;
+}
+.ask-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+}
+.ask-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-width: 96px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: 600 var(--t-answer) / 1 var(--sans);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ask-deny {
+  box-shadow: inset 0 0 0 1.5px var(--on-mark);
+}
+.ask-deny:hover:enabled {
+  background: rgba(22, 19, 10, 0.1);
+}
+.ask-approve,
+.ask-confirm {
+  background: var(--on-mark);
+  color: var(--mark);
+}
+.ask-btn:disabled {
+  background: none;
+  color: var(--on-mark-2);
+  box-shadow: inset 0 0 0 1.5px rgba(22, 19, 10, 0.4);
+}
+/* Holding fills the button from the left; letting go empties it at once. */
+.ask-fill {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.3);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.ask[data-holding="true"] .ask-fill {
+  transform: scaleX(1);
+  transition: transform 700ms linear;
+}
+.ask-label {
+  position: relative;
+}
+.ask-help {
+  display: flex;
+  justify-content: center;
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--on-mark);
+}
+.ask-help[data-field="help"] {
+  display: block;
+}
+.ask-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: var(--col);
+  font: 600 var(--t-answer) / 20px var(--sans);
+}
+/* The rule keeps a line of yellow on its outer side: dark on yellow, whatever part comes next. */
+.ask-rule {
+  flex: none;
+  height: 3px;
+  margin: 6px calc(-1 * var(--pad)) 3px;
+  background: rgba(22, 19, 10, 0.26);
+}
+.ask-rule i {
+  display: block;
+  height: 100%;
+  background: var(--on-mark);
+}
+/* The requests behind the one being answered: one line, nothing to press yet. */
+.panel > .ask-next {
+  grid-template-columns: var(--col) minmax(0, 1fr) auto auto;
+  height: 30px;
+  padding: 0 var(--pad);
+  background: var(--mark);
+  color: var(--on-mark);
+  line-height: 30px;
+  box-shadow: inset 0 1px 0 rgba(22, 19, 10, 0.26);
+}
+.panel[data-anchor="bottom"] > .ask-next {
+  box-shadow: inset 0 -1px 0 rgba(22, 19, 10, 0.26);
+}
+.ask-next .ask-title,
+.ask-next .ask-name {
+  line-height: 30px;
+}
+.ask-more {
+  align-self: center;
+  margin-right: 10px;
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--on-mark);
+  font: 600 var(--t-label) / 18px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.ask-next .ask-due {
+  font: 600 var(--t-work) / 20px var(--sans);
+}
+
+/* After the call: a request that was left unanswered. Read-only, so not yellow. */
+.asked {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr);
+  align-items: baseline;
+  padding: 9px var(--pad) 11px;
+  line-height: 20px;
+}
+.asked > :not(.label) {
+  grid-column: 2;
+}
+.asked-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--t-work) / 20px var(--sans);
+}
+.asked-title b {
+  font: 600 var(--t-work) / 20px var(--mono);
+}
+.asked-text {
+  max-height: 92px;
+  overflow-y: auto;
+  margin-top: 3px;
+  font: 500 var(--t-ask) / 23px var(--serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.asked-note {
+  margin-top: 5px;
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--ink-2);
+}
+
+/* ------------------------------------------------------------------- result */
+
+.panel > .result {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1000 auto;
+  min-height: 94px;
+  overflow: hidden;
+  background: var(--back-room);
+}
+.panel > .result[data-reduced="true"] {
+  min-height: 0;
+}
+.result-head {
+  display: grid;
+  grid-template-columns: var(--col) minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  column-gap: 4px;
+  flex: none;
+  height: 38px;
+  padding: 0 7px 0 var(--pad);
+  line-height: 38px;
+}
+.result-head > .btn,
+.result-head > .ic {
+  align-self: center;
+}
+/* The duration keeps clear of the button: a long name gives up the room. */
+.result-title {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  padding-right: 10px;
+  font: 400 var(--t-work) / 38px var(--mono);
+  color: var(--ink-machine);
+  white-space: nowrap;
+}
+.result-title > .mk {
+  align-self: center;
+  color: var(--work);
+}
+.result-title b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.result-word {
+  text-transform: lowercase;
+}
+.result-title .num {
+  color: var(--ink-2);
+}
+.result-body {
+  flex: 0 1 auto;
+  min-height: 57px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0 var(--pad) 12px calc(var(--pad) + var(--col));
+  font: 400 var(--t-answer) / 19px var(--serif);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* More below the cut: the edge fades, so a cut line is not taken for the end. */
+.result-body[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+}
+.ln-bullet {
+  position: relative;
+  display: block;
+}
+.ln-mark {
+  position: absolute;
+  left: -13px;
+  color: var(--ink-2);
+}
+.ln-after {
+  display: block;
+  margin-top: 5px;
+}
+
+/* ------------------------------------------------------------------- picker */
+
+.panel > .pick {
+  flex: 0 1 auto;
+  min-height: 44px;
+  overflow-y: auto;
+  padding: 5px 0;
+}
+.pick-row {
+  position: relative;
+  display: block;
+  width: calc(100% - 12px);
+  margin: 0 6px;
+  padding: 6px 6px 7px calc(var(--pad) + var(--col) - 6px);
+  border-radius: 8px;
+}
+.pick-row:hover,
+.pick-row:focus-visible,
+.pick-row[aria-selected="true"] {
+  background: var(--button);
+}
+.panel .pick-row:focus-visible {
+  outline-width: 1.5px;
+  outline-offset: -1.5px;
+  border-radius: 8px;
+}
+/* The session called last: a mark in the margin, where the labels live. */
+.pick-row[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--pad) - 5px);
+  top: 13px;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid var(--ink);
+  border-right: 1.5px solid var(--ink);
+  transform: rotate(45deg);
+}
+.pick-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  white-space: nowrap;
+}
+/* The name and, when both fit whole, the agent: a cut "agent..." says nothing. */
+.pick-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+}
+.pick-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 var(--t-answer) / 20px var(--mono);
+}
+.pick-agent {
+  font: 400 var(--t-meta) / 20px var(--sans);
+  color: var(--ink-2);
+}
+.pick-busy {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--hair-strong);
+  font: 500 var(--t-label) / 16px var(--sans);
+  color: var(--ink-2);
+}
+.pick-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font: 600 var(--t-work) / 20px var(--sans);
+  visibility: hidden;
+}
+.pick-row:hover .pick-go,
+.pick-row:focus-visible .pick-go,
+.pick-row[aria-selected="true"] .pick-go {
+  visibility: visible;
+}
+.pick-detail {
+  display: block;
+  font: 400 var(--t-meta) / 16px var(--sans);
+  color: var(--ink-2);
+}
+.pick-note {
+  padding: 6px var(--pad) 6px calc(var(--pad) + var(--col));
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--ink-2);
+}
+/* Rows that are not here yet. Quiet: nothing moves. */
+.pick-ghost {
+  display: block;
+  width: 120px;
+  height: 9px;
+  margin: 13px 0 13px calc(var(--pad) + var(--col));
+  border-radius: 3px;
+  background: var(--button);
+}
+.pick-ghost:nth-of-type(2) {
+  width: 84px;
+}
+.pick-ghost:nth-of-type(3) {
+  width: 148px;
+}
+
+.hints {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 10px 6px var(--pad);
+  font: 400 var(--t-meta) / 16px var(--sans);
+  color: var(--ink-2);
+}
+.hints.is-stop {
+  color: var(--stop);
+  font-weight: 500;
+}
+.hints.is-stop .btn {
+  color: var(--ink);
+}
+.hint-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------ reports: failed, ended, no list */
+
+.report {
+  padding: 14px var(--pad) 16px calc(var(--pad) + var(--col));
+}
+.report-title,
+.report-line {
+  font: 580 var(--t-live) / 27px var(--serif);
+}
+.report-line.long,
+.report-title.long {
+  font-size: var(--t-live-long);
+  line-height: 23px;
+}
+.report-line.is-stop {
+  color: var(--stop);
+}
+.report-line.state {
+  font-weight: 380;
+}
+.report-body {
+  margin-top: 6px;
+  font: 400 var(--t-work) / 17px var(--sans);
+  color: var(--ink);
+}
+.report-detail {
+  margin-top: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--t-label) / 16px var(--mono);
+  color: var(--ink-2);
+}
+.report-actions {
+  display: flex;
+  gap: 6px;
+  margin: 14px 0 0 -8px;
+}
+:where(.panel) .command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 7px;
+  background: var(--field);
+}
+:where(.panel) .command code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--t-work) / 24px var(--mono);
+  color: var(--ink-machine);
+  user-select: all;
+  -webkit-user-select: all;
+}
+.figures {
+  display: flex;
+  gap: 28px;
+  margin: 14px 0 0;
+}
+.figures > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.figures dt {
+  line-height: 1;
+}
+.figures dd {
+  margin: 0;
+  font: 500 var(--t-answer) / 18px var(--sans);
+}
+
+/* The opening call: the four real steps, in the place the instruments will take. */
+.inst-steps {
+  padding: 2px var(--pad);
+  color: var(--ink-machine);
+  font: 400 var(--t-work) / 16px var(--mono);
+}
+.inst-steps .step {
+  height: 16px;
+  line-height: 16px;
+}
+/* Nothing here is the session working yet: ink, not the work's blue. */
+.inst-steps .what > .mk,
+.inst-steps .is-running > .when {
+  color: var(--ink);
+}
+.inst-steps .is-done .what > .mk,
+.inst-steps .is-wait .what > .mk {
+  color: var(--ink-2);
+}
+.inst-steps .cursor {
+  background: var(--ink);
+}
+
+/* Words for a screen reader where the eye gets a drawing. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

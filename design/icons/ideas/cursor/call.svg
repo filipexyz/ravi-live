@@ -1,0 +1,5 @@
+<!-- Cursor, a call: the level runs up to a solid cursor. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 22 18" fill="#000">
+  <path d="M2 13h2v4H2zM5 8h2v9H5zM8 11h2v6H8zM11 14h2v3h-2z"/>
+  <path d="M14 2h6v15h-6z"/>
+</svg>

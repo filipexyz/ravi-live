@@ -1,0 +1,6 @@
+<!-- link.svg for a 1x screen: the brackets are 1 px thick, on whole pixels. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 22 18" fill="#000">
+  <path d="M2 2h4v1H3v12h3v1H2z"/>
+  <path d="M20 2h-4v1h3v12h-3v1h4z"/>
+  <path d="M7 11h2v2H7zM10 11h2v2h-2zM13 11h2v2h-2z"/>
+</svg>

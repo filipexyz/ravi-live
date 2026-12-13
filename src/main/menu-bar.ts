@@ -1,8 +1,7 @@
 import { join } from "node:path";
 import { Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, Tray } from "electron";
 import type { CallBadge, Language } from "../shared/shell.js";
-
-type Glyph = "idle" | "call" | "muted" | "attention";
+import { callOpen, type TrayGlyph, trayGlyph, trayTitle } from "./badge.js";
 
 export interface MenuBarOptions {
   resourcesDir: string;
@@ -22,8 +21,8 @@ const WORDS = {
     unmute: "Reativar microfone",
     hangUp: "Encerrar chamada",
     settings: "Ajustes…",
-    quit: "Sair do Ravi Voz",
-    idle: "Ravi Voz",
+    quit: "Sair do Ravi Live",
+    idle: "Ravi Live",
     inCall: (session: string) => `Em chamada com ${session}`,
     connecting: (session: string) => `Conectando a ${session}…`,
     reconnecting: "Reconectando…",
@@ -38,8 +37,8 @@ const WORDS = {
     unmute: "Unmute microphone",
     hangUp: "End call",
     settings: "Settings…",
-    quit: "Quit Ravi Voz",
-    idle: "Ravi Voz",
+    quit: "Quit Ravi Live",
+    idle: "Ravi Live",
     inCall: (session: string) => `On a call with ${session}`,
     connecting: (session: string) => `Connecting to ${session}…`,
     reconnecting: "Reconnecting…",
@@ -52,14 +51,16 @@ const WORDS = {
 
 /**
  * The menu-bar item. A click shows or hides the panel; a right click opens the menu. During a call
- * it carries the call's clock, and its glyph says muted or "something is waiting for you".
+ * it carries the call's clock, or a word when the call needs the person: "aprovar 4:31", "mudo
+ * 3:10", "reconectando". Its glyph says the same without words.
  */
 export class MenuBar {
   private readonly tray: Tray;
-  private readonly icons: Record<Glyph, NativeImage>;
+  private readonly icons: Record<TrayGlyph, NativeImage>;
   private badge: CallBadge = { phase: "idle", session: "", muted: false, approvals: 0, working: false };
   private clock: ReturnType<typeof setInterval> | null = null;
-  private glyph: Glyph = "idle";
+  private glyph: TrayGlyph = "idle";
+  private title = "";
 
   constructor(private readonly options: MenuBarOptions) {
     this.icons = {
@@ -67,6 +68,7 @@ export class MenuBar {
       call: this.icon("call"),
       muted: this.icon("muted"),
       attention: this.icon("attention"),
+      link: this.icon("link"),
     };
     this.tray = new Tray(this.icons.idle);
     this.tray.setIgnoreDoubleClickEvents(true);
@@ -77,7 +79,7 @@ export class MenuBar {
 
   update(badge: CallBadge): void {
     this.badge = badge;
-    const live = badge.phase === "live" || badge.phase === "reconnecting";
+    const live = callOpen(badge);
     if (live && !this.clock) this.clock = setInterval(() => this.renderTitle(), 1000);
     if (!live && this.clock) {
       clearInterval(this.clock);
@@ -92,9 +94,7 @@ export class MenuBar {
   }
 
   private render(): void {
-    const badge = this.badge;
-    const inCall = badge.phase === "starting" || badge.phase === "live" || badge.phase === "reconnecting";
-    const glyph: Glyph = !inCall ? "idle" : badge.approvals > 0 ? "attention" : badge.muted ? "muted" : "call";
+    const glyph = trayGlyph(this.badge);
     if (glyph !== this.glyph) {
       this.glyph = glyph;
       this.tray.setImage(this.icons[glyph]);
@@ -104,15 +104,10 @@ export class MenuBar {
   }
 
   private renderTitle(): void {
-    const badge = this.badge;
-    const live = badge.phase === "live" || badge.phase === "reconnecting";
     if (process.platform !== "darwin") return;
-    if (!live || !badge.startedAt) {
-      this.tray.setTitle("");
-      return;
-    }
-    const seconds = Math.max(0, Math.floor((Date.now() - badge.startedAt) / 1000));
-    const text = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    const text = trayTitle(this.badge, Date.now(), this.options.language());
+    if (text === this.title) return;
+    this.title = text;
     this.tray.setTitle(text, { fontType: "monospacedDigit" });
   }
 
@@ -153,7 +148,7 @@ export class MenuBar {
     return Menu.buildFromTemplate(items);
   }
 
-  private icon(glyph: Glyph): NativeImage {
+  private icon(glyph: TrayGlyph): NativeImage {
     // `...Template.png` (with its `@2x`) is tinted by macOS for a light or dark menu bar.
     const image = nativeImage.createFromPath(join(this.options.resourcesDir, "tray", `${glyph}Template.png`));
     if (process.platform === "darwin") image.setTemplateImage(true);

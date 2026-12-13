@@ -58,7 +58,9 @@ export class DemoCall implements CallController {
   private raviUntil = 0;
   private cancelled = new Set<string>();
   private decide: ((decision: "approved" | "rejected") => void) | null = null;
-  private warned = false;
+  /** Drops the request that is waiting for an answer, when its work is cancelled. */
+  private withdraw: (() => void) | null = null;
+  private warned = new Set<string>();
 
   constructor(options: DemoOptions = {}) {
     this.options = options;
@@ -137,12 +139,8 @@ export class DemoCall implements CallController {
       asked = true;
       await this.youSay(2400, generation);
       this.emit("user.transcript", { text: DEMO_REQUEST_2, turnId: "t2" });
+      // It waits in the call's queue: the session takes one request at a time.
       this.emit("work.state", { turnId: "t2", state: "queued" });
-      this.emit("turn.accepted", {
-        turnId: "t2",
-        sessionName: this.view.session,
-        text: "Confirma com a Marina às três.",
-      });
       this.usage(19, 0.016);
     };
     const first = await this.work("t1", generation, async () => {
@@ -176,6 +174,11 @@ export class DemoCall implements CallController {
     if (this.cancelled.has("t2")) {
       this.emit("work.state", { turnId: "t2", state: "cancelled" });
     } else {
+      this.emit("turn.accepted", {
+        turnId: "t2",
+        sessionName: this.view.session,
+        text: "Confirma com a Marina às três.",
+      });
       this.emit("work.state", { turnId: "t2", state: "running" });
       let decision: "approved" | "rejected" = "approved";
       const second = await this.work("t2", generation, async () => {
@@ -235,7 +238,7 @@ export class DemoCall implements CallController {
     this.decide = null;
     if (view.phase === "starting") this.dispatch({ type: "reset" });
     else {
-      this.dispatch({ type: "ended-locally", reason: "ended", at: this.now() });
+      this.dispatch({ type: "ended-locally", reason: "ended", at: this.now(), byYou: true });
       this.cue("ended");
     }
   }
@@ -262,8 +265,16 @@ export class DemoCall implements CallController {
 
   async cancelWork(turnId?: string): Promise<void> {
     const id = turnId ?? currentTurn(this.view)?.id;
-    if (id) this.cancelled.add(id);
+    if (!id) return;
+    this.cancelled.add(id);
+    // Cancelled while it waited for an answer: the request goes with it.
+    if (id === "t2" && this.withdraw) {
+      this.emit("turn.approval_resolved", { approvalId: "ap_demo", decision: "rejected" });
+      this.withdraw();
+    }
   }
+
+  async endStrayCalls(): Promise<void> {}
 
   async approve(approvalId: string): Promise<void> {
     this.answer(approvalId, "approve");
@@ -283,8 +294,15 @@ export class DemoCall implements CallController {
     this.later(() => decide?.(choice === "approve" ? "approved" : "rejected"), 450);
   }
 
-  async setMicrophone(): Promise<void> {}
-  async setOutput(): Promise<void> {}
+  async setMicrophone(): Promise<boolean> {
+    return true;
+  }
+  async setOutput(): Promise<boolean> {
+    return true;
+  }
+  devicesInUse(): null {
+    return null;
+  }
 
   dismiss(): void {
     if (!isInCall(this.view)) this.dispatch({ type: "reset" });
@@ -294,9 +312,9 @@ export class DemoCall implements CallController {
     this.dispatch({ type: "notice-clear" });
   }
 
-  warnOnce(): void {
-    if (this.warned) return;
-    this.warned = true;
+  warnOnce(kind: "time" | "cost"): void {
+    if (this.warned.has(kind)) return;
+    this.warned.add(kind);
     this.cue("warning");
   }
 
@@ -330,6 +348,8 @@ export class DemoCall implements CallController {
   }
 
   private async youSay(ms: number, generation: number): Promise<void> {
+    // A muted microphone sends nothing: the person is not heard until they unmute.
+    while (this.view.muted) await this.wait(250, generation);
     this.youUntil = this.now() + ms / this.speed;
     await this.wait(ms + 350, generation);
   }
@@ -349,15 +369,25 @@ export class DemoCall implements CallController {
         if (settled) return;
         settled = true;
         this.stoppers.delete(stop);
+        this.withdraw = null;
         if (generation !== this.generation) reject(new Stopped());
         else resolve(decision);
       };
       const stop = () => {
         settled = true;
+        this.withdraw = null;
         reject(new Stopped());
       };
       this.stoppers.add(stop);
       this.decide = settle;
+      this.withdraw = () => {
+        if (settled) return;
+        settled = true;
+        this.stoppers.delete(stop);
+        this.decide = null;
+        this.withdraw = null;
+        reject(new Cancelled());
+      };
       const auto = this.options.autoApproveMs;
       if (auto !== null && auto !== undefined) {
         this.later(() => {
@@ -417,7 +447,8 @@ export class DemoCall implements CallController {
     this.raviUntil = 0;
     this.cancelled.clear();
     this.decide = null;
-    this.warned = false;
+    this.withdraw = null;
+    this.warned.clear();
   }
 
   private cue(cue: Cue): void {

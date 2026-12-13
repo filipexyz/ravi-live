@@ -22,7 +22,8 @@ export function createVoice(): Voice {
   const voice = createRaviVoice({ baseUrl: window.location.origin, contextKey: "relay" });
   const api: VoiceApi = {
     start: (session, options) => voice.start(session, options),
-    profiles: () => voice.profiles(),
+    // All of them (the server's largest page), not the first fifty: the call's own profile may be past it.
+    profiles: () => voice.client.voice.profiles.list({ limit: "500" }),
     client: voice.client,
   };
   return {

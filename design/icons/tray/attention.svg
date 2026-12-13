@@ -1,0 +1,6 @@
+<!-- A request waits for the person: the brackets are full, one solid block from top to bottom. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 22 18" fill="#000">
+  <path d="M2 2h4v1.5H3.5v11H6V16H2z"/>
+  <path d="M20 2h-4v1.5h2.5v11H16V16h4z"/>
+  <path d="M7 2h8v14H7z"/>
+</svg>

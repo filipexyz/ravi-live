@@ -1,15 +1,17 @@
 {
   "name": "ravi-live",
-  "productName": "Ravi Voz",
+  "productName": "Ravi Live",
   "private": true,
   "version": "0.1.0",
   "description": "Talk to a Ravi session from the Mac, live. Built on @ravi-os/voice.",
+  "author": "Filipe Labs",
   "type": "module",
   "main": "out/main/index.js",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=22"
   },
+  "packageManager": "bun@1.3.3",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -19,20 +21,26 @@
     "lint:fix": "biome check --write .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:web": "playwright test --config playwright.web.config.ts",
     "web:dev": "vite --config vite.web.config.ts",
-    "web:build": "vite build --config vite.web.config.ts",
-    "dist": "electron-vite build && electron-builder --mac --arm64"
-  },
-  "dependencies": {
-    "@ravi-os/sdk": "0.261128.1",
-    "@ravi-os/voice": "0.261128.1",
-    "zod": "^4.6.7"
+    "web:build": "vite build --config vite.web.config.ts && DEMO_PAGE=settings vite build --config vite.web.config.ts && DEMO_PAGE=showcase vite build --config vite.web.config.ts",
+    "dist": "node tools/icons.mjs --check && node tools/notices.mjs --check && electron-vite build && electron-builder --mac --config electron-builder.yml",
+    "web:shots": "node tools/shots.mjs",
+    "icons": "node tools/icons.mjs",
+    "icons:check": "node tools/icons.mjs --check",
+    "notices": "node tools/notices.mjs",
+    "notices:check": "node tools/notices.mjs --check"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@fontsource-variable/literata": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@fontsource/ibm-plex-sans": "5.3.0",
     "@playwright/test": "^1.63.0",
     "@preact/preset-vite": "2.10.6",
     "@preact/signals": "2.11.4",
+    "@ravi-os/sdk": "0.261128.1",
+    "@ravi-os/voice": "0.261128.1",
     "@types/node": "^24.0.0",
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
@@ -40,6 +48,8 @@
     "preact": "11.2.0",
     "typescript": "~5.9.0",
     "vite": "8.4.0",
-    "vitest": "5.1.2"
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2",
+    "zod": "^4.6.7"
   }
 }

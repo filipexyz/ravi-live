@@ -1,0 +1,57 @@
+# Packaging for the Mac. Everything the windows need is bundled into out/ by electron-vite, so the
+# app ships without node_modules.
+appId: bot.ravi.live
+copyright: Copyright © 2026 FILIPE LABS LTDA
+directories:
+  output: release
+  # The app icon is build/icon.icns, written by tools/icons.mjs and committed. electron-builder takes
+  # it by name and copies it as it is, so `mac.icon` is not set. From icon.png alone it would convert,
+  # with a CommonJS script in its cache, and that script dies on `require` wherever a package.json
+  # above the cache says "type": "module": in a home folder, or in this project.
+  #
+  # The committed file also leaves out two pictures that the converter writes: 16 and 32 px for a 1x
+  # screen (ic04, ic05). With them in the file, macOS 27.2 drew the icon at those sizes shrunk inside
+  # a light grey plate. Without them it makes the 2x pictures smaller itself: at 32 px the bars of
+  # the mark stand apart, and at 16 px the middle one comes out grey and soft.
+  buildResources: build
+files:
+  - out/**
+  - resources/**
+  - package.json
+  - "!node_modules/**"
+asar: true
+npmRebuild: false
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dir
+      arch: arm64
+  # No certificate yet: sign ad hoc, which Apple silicon requires at the least. Each build then has
+  # a new signature, so macOS asks for the microphone and the keychain again after a rebuild.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  minimumSystemVersion: "13.0"
+  darkModeSupport: true
+  extendInfo:
+    # A menu-bar app: no Dock icon, no app menu.
+    LSUIElement: true
+    NSMicrophoneUsageDescription: O Ravi usa o microfone para você conversar com as suas sessões.
+    # Electron's own Info.plist has these four in English, for what this app never asks for. The
+    # keys stay, saying so: macOS ends an app that reaches for one of these with no sentence to show.
+    NSCameraUsageDescription: O Ravi não usa a câmera. Você pode recusar este pedido.
+    NSBluetoothAlwaysUsageDescription: O Ravi não usa o Bluetooth. Você pode recusar este pedido.
+    NSBluetoothPeripheralUsageDescription: O Ravi não usa o Bluetooth. Você pode recusar este pedido.
+    NSAudioCaptureUsageDescription: O Ravi não grava o som do Mac, só ouve o microfone. Você pode recusar este pedido.
+
+# What the shipped binary refuses to be turned into: a plain Node (ELECTRON_RUN_AS_NODE), a process
+# steered by NODE_OPTIONS, or one with a debugger attached. Any of the three would let another
+# program of the same user read the device key under this app's own identity. This closes the
+# cheap routes only; the rest needs a Developer ID signature and the hardened runtime.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  # The windows are served from app://ravi, never from file://.
+  grantFileProtocolExtraPrivileges: false

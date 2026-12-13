@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Ravi Live</title>
+    <!-- No icon is fetched: the page asks nothing of the network. -->
+    <link rel="icon" href="data:," />
+    <script>
+      // The look before the first paint: what the address asks for, else the system's.
+      (() => {
+        var asked = new URLSearchParams(location.search).get("theme");
+        var system = !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = (asked ? asked !== "light" : system) ? "dark" : "light";
+      })();
+    </script>
+  </head>
+  <body class="sc-page">
+    <div id="showcase"></div>
+    <script type="module" src="./showcase.tsx"></script>
+  </body>
+</html>

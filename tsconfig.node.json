@@ -12,8 +12,10 @@
     "vite.web.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",
+    "playwright.web.config.ts",
     "tools/**/*.ts",
     "tests/main/**/*.ts",
-    "tests/e2e/**/*.ts"
+    "tests/e2e/**/*.ts",
+    "tests/web/**/*.ts"
   ]
 }

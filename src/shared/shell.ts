@@ -25,9 +25,15 @@ export interface AppSettings {
   theme: ThemeChoice;
   language: Language;
   launchAtLogin: boolean;
-  /** Where the panel was left, in screen points. Unset: the default corner. */
-  panelPosition?: { x: number; y: number };
+  /**
+   * Where the panel was left, in screen points: the corner on the edge it holds (its top edge, or
+   * its bottom edge when `anchor` says so). Unset: the default corner.
+   */
+  panelPosition?: { x: number; y: number; anchor?: PanelAnchor };
 }
+
+/** The edge of the panel that stays put when its height changes. Its controls sit along it. */
+export type PanelAnchor = "top" | "bottom";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   serverUrl: "http://127.0.0.1:4211",
@@ -45,6 +51,11 @@ export type MicPermission = "granted" | "denied" | "not-determined" | "restricte
 export interface Pairing {
   /** A key is stored for this address. */
   paired: boolean;
+  /**
+   * A key is stored but this Mac cannot read it back (the Keychain refused, or the file was
+   * changed by hand). Pairing again is the way out.
+   */
+  unreadable?: boolean;
   /** When the key was saved. Keys last 30 days from when they were issued. */
   savedAt?: number;
   /** Last characters of the key, so the person can tell which one is stored. */
@@ -57,11 +68,26 @@ export interface ShellState {
   micPermission: MicPermission;
   /** False when another app holds the shortcut. */
   hotkeyActive: boolean;
+  /** The mute shortcut is held only during a call: false outside one is not a fault. */
   muteHotkeyActive: boolean;
+  /** There is a call to mute right now. With it, a mute shortcut that is not held is one another app has. */
+  callLive: boolean;
   appVersion: string;
   platform: "darwin" | "linux" | "win32" | "web";
   /** The system's appearance right now. */
   dark: boolean;
+  /** Which edge the panel's window holds. The panel puts its fixed part there and grows away from it. */
+  panelAnchor: PanelAnchor;
+  /**
+   * The panel's window is on screen. The "shown" and "hidden" commands say when that changes; this
+   * says how it is, for a page that loaded (or loaded again) with the window already up.
+   */
+  panelVisible: boolean;
+  /**
+   * The tallest the panel's window can be where it sits: the room from the edge it holds to the far
+   * end of the screen. Left out when the shell has no such limit to give.
+   */
+  panelRoom?: number;
 }
 
 export type CheckCode =
@@ -69,6 +95,8 @@ export type CheckCode =
   | "BAD_ADDRESS"
   | "SERVER_UNREACHABLE"
   | "NOT_RAVI"
+  /** Plain http to another machine: the key would cross the network readable. Asked before sending. */
+  | "INSECURE_ADDRESS"
   | "NO_KEY"
   | "KEY_EXPIRED"
   | "KEY_INVALID"
@@ -86,6 +114,11 @@ export interface ConnectionCheck {
   authorized: boolean;
   /** Sessions this key may call. */
   sessions: string[];
+  /** The server said its live voice is ready. Left out when it did not say. */
+  live?: boolean;
+  /** The server accepted the key and this Mac could not store it. Nothing was paired. */
+  keyNotSaved?: boolean;
+  /** The server's own code for what stopped the test. Never something that went wrong on this Mac. */
   detail?: string;
 }
 
@@ -97,6 +130,8 @@ export interface CallBadge {
   muted: boolean;
   /** Approvals waiting for a tap. */
   approvals: number;
+  /** When the first of them expires, if it said. The menu bar counts down to it. */
+  approvalDue?: number;
   /** The session is working on something. */
   working: boolean;
 }
@@ -115,23 +150,29 @@ export interface Shell {
   getState(): Promise<ShellState>;
   onState(listener: (state: ShellState) => void): () => void;
   saveSettings(patch: Partial<AppSettings>): Promise<ShellState>;
-  /** Stores the address and the key, then runs the same check as `check`. */
-  pair(input: { serverUrl: string; key: string }): Promise<ConnectionCheck>;
+  /**
+   * Runs the same check as `check` and, when the server accepts the key, stores the address and
+   * the key. `allowInsecure` is the person saying yes to plain http on a network.
+   */
+  pair(input: { serverUrl: string; key: string; allowInsecure?: boolean }): Promise<ConnectionCheck>;
   /** Checks the stored pairing, or the given address and key without storing them. */
-  check(input?: { serverUrl?: string; key?: string }): Promise<ConnectionCheck>;
+  check(input?: { serverUrl?: string; key?: string; allowInsecure?: boolean }): Promise<ConnectionCheck>;
   /** Looks for a Ravi server on this machine. */
   findServer(): Promise<{ url: string; version?: string } | null>;
   forgetKey(): Promise<ShellState>;
   askMicrophone(): Promise<MicPermission>;
   openMicrophoneSettings(): Promise<void>;
   openSettings(tab?: SettingsTab): Promise<void>;
-  /** The panel's own window. Showing it never takes the keyboard from the app in front. */
+  /**
+   * The panel's own window. During a call it never takes the keyboard from the app in front, not
+   * even on a click; with no call it is a picker and takes it like any search field.
+   */
   showPanel(): Promise<void>;
   hidePanel(): Promise<void>;
   resizePanel(size: { width: number; height: number }): Promise<void>;
   reportCall(badge: CallBadge): void;
   onCommand(listener: (command: ShellCommand) => void): () => void;
-  /** The panel does not take keyboard focus, so the web clipboard is not available to it. */
+  /** In a call the panel has no keyboard focus, so the web clipboard is not available to it. */
   copyText(text: string): Promise<void>;
   /** Opens the session in the Ravi app or site that knows how to show it. */
   openExternal(url: string): Promise<void>;
@@ -195,13 +236,19 @@ export function isRelayedPath(method: string, pathname: string): boolean {
   return false;
 }
 
-/** An address the app will talk to: http or https, no credentials, no path beyond a prefix. */
+/**
+ * An address the app will talk to: http or https, no credentials, no path beyond a prefix. Typed
+ * without a scheme, an address on this machine is http and anything else is https: the device key
+ * travels in every request.
+ */
 export function normalizeServerUrl(input: string): string | null {
   const text = input.trim();
   if (!text) return null;
+  const explicit = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
   let url: URL;
   try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`);
+    url = new URL(explicit ? text : `http://${text}`);
+    if (!explicit && !isLoopbackHost(url.hostname)) url = new URL(`https://${text}`);
   } catch {
     return null;
   }
@@ -211,11 +258,24 @@ export function normalizeServerUrl(input: string): string | null {
   return `${url.protocol}//${url.host}${path}`;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
+}
+
 /** True for an address on this machine, where plain http does not leave it. */
 export function isLoopback(serverUrl: string): boolean {
   try {
-    const host = new URL(serverUrl).hostname.replace(/^\[|\]$/g, "");
-    return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
+    return isLoopbackHost(new URL(serverUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Plain http to another machine: whoever sits on the network between the two reads the key. */
+export function isInsecure(serverUrl: string): boolean {
+  try {
+    return new URL(serverUrl).protocol === "http:" && !isLoopback(serverUrl);
   } catch {
     return false;
   }

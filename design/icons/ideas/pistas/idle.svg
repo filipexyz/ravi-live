@@ -1,0 +1,5 @@
+<!-- Pistas, no call: the three lanes at rest, ending at the line of now. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 22 18" fill="#000">
+  <path d="M18.5 1H20v16h-1.5z"/>
+  <path d="M2 5.5h16.5V7H2zM2 10.5h16.5V12H2zM2 15.5h16.5V17H2z"/>
+</svg>

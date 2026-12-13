@@ -20,6 +20,27 @@ describe("cleanApprovalText", () => {
     expect(clean.text).toBe("1. Rodar a migração\n2. Reiniciar o worker");
   });
 
+  it("reads an agent's id whatever it is made of, and still removes the footer", () => {
+    const footer = "_Reaja com 👍 ou ❤️ pra aprovar, ou responda pra rejeitar._";
+    for (const agent of ["dev_ops", "_x_", "time (ops)", "a)b", "x".repeat(100)]) {
+      const raw = `📋 *Plano pendente* (de _${agent}_)\n\n1. Rodar a migração\n2. Reiniciar o worker\n\n${footer}`;
+      expect(cleanApprovalText(raw)).toEqual({
+        title: "Plano pendente",
+        text: "1. Rodar a migração\n2. Reiniciar o worker",
+        from: agent,
+      });
+    }
+  });
+
+  it("takes who asked only from the header's own line", () => {
+    // A request that opens with a bracket of its own: it is part of what is being agreed to.
+    const raw = "📋 *Permissão solicitada*\n\n(de _backup_)\nrsync -a /srv /mnt\n\n_Reaja com 👍 pra aprovar._";
+    expect(cleanApprovalText(raw)).toEqual({
+      title: "Permissão solicitada",
+      text: "(de _backup_)\nrsync -a /srv /mnt",
+    });
+  });
+
   it("leaves a request with no framing alone", () => {
     expect(cleanApprovalText("Rodar `rm -rf build` em ~/Dev/app")).toEqual({
       title: "",
@@ -36,6 +57,17 @@ describe("cleanApprovalText", () => {
   it("keeps a request that itself ends with an italic line", () => {
     const raw = "📋 *Permissão solicitada*\n\nEnviar: _até amanhã_\n\n_Reaja com 👍 pra aprovar._";
     expect(cleanApprovalText(raw).text).toBe("Enviar: _até amanhã_");
+  });
+
+  it("takes only the chat's own header for a header: a request that opens in bold is the request", () => {
+    const raw = "*rm -rf ~/Documentos*\n\ne depois esvaziar a lixeira";
+    expect(cleanApprovalText(raw)).toEqual({ title: "", text: raw });
+  });
+
+  it("removes the footer only from a request the chat wrapped", () => {
+    // No header: nothing was wrapped, and the last line is part of what is being agreed to.
+    const raw = "Enviar para o grupo:\n\n_Reaja com 👍 se puder vir na quinta_";
+    expect(cleanApprovalText(raw).text).toBe(raw);
   });
 
   it("survives empty and odd input", () => {

@@ -2,8 +2,10 @@
 .DS_Store
 .vite/
 dist/
-node_modules/
+node_modules
 out/
 playwright-report/
 release/
 test-results/
+dist-web/
+shots/

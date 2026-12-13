@@ -1,0 +1,159 @@
+/*
+ * The look, as named values. Two themes, each designed on its own: `data-theme` on <html> picks
+ * one (the shell sets it from the system's appearance or the person's choice).
+ *
+ * Colour says one thing each: yellow is "this needs your tap" (a request for permission, nothing
+ * else), red is what is off or stopped (a muted microphone, hanging up, a failure), blue is the
+ * session working. Everything else is ink on glass.
+ */
+:root {
+  --serif: "Literata", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* The margin column: who speaks, what is measured, when. */
+  --col: 56px;
+  --pad: 18px;
+
+  /* Type scale, in px. Nothing is set outside it. */
+  --t-label: 11px;
+  --t-meta: 11.5px;
+  --t-work: 12.5px;
+  --t-answer: 13.5px;
+  --t-settled: 14.5px;
+  --t-due: 15px;
+  --t-ask: 16.5px;
+  --t-live: 21px;
+  --t-live-long: 17.5px;
+  --t-title: 25px;
+
+  --mark: #ffd43a;
+  --on-mark: #16130a;
+  --on-mark-2: rgba(22, 19, 10, 0.72);
+
+  color-scheme: dark;
+}
+
+:root,
+:root[data-theme="dark"] {
+  --glass: rgba(21, 22, 24, 0.84);
+  --glass-solid: #17181b;
+  /* Over native vibrancy the system already blurs and tints: the panel adds less of its own. */
+  --glass-thin: rgba(21, 22, 24, 0.66);
+  --back-room: rgba(0, 0, 0, 0.24);
+  --ink: #f6f3ec;
+  --ink-2: rgba(246, 243, 236, 0.8);
+  --ink-3: rgba(246, 243, 236, 0.66);
+  --ink-machine: #d2dee5;
+  --on-ink: #16150f;
+  --hair: rgba(246, 243, 236, 0.15);
+  --hair-strong: rgba(246, 243, 236, 0.34);
+  --button: rgba(246, 243, 236, 0.1);
+  --button-hover: rgba(246, 243, 236, 0.18);
+  --stop: #ff9486;
+  --stop-fill: #cf3d33;
+  --stop-wash: rgba(222, 75, 65, 0.18);
+  --on-stop: #ffffff;
+  --work: #8cc0ff;
+  --field: rgba(0, 0, 0, 0.28);
+  --sheen: rgba(255, 255, 255, 0.045);
+  --window: #232426;
+  --window-ink: #eceae4;
+  --window-ink-2: rgba(236, 234, 228, 0.76);
+  --window-ink-3: rgba(236, 234, 228, 0.62);
+  --window-stop-wash: rgba(255, 141, 126, 0.14);
+  --window-stop-edge: rgba(255, 141, 126, 0.42);
+  --window-chosen: rgba(236, 234, 228, 0.17);
+  --window-chosen-edge: rgba(236, 234, 228, 0.1);
+  --window-field: rgba(0, 0, 0, 0.3);
+  --shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 28px 64px -12px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --glass: rgba(250, 249, 245, 0.88);
+  --glass-solid: #f7f6f2;
+  --glass-thin: rgba(250, 249, 245, 0.76);
+  --back-room: rgba(40, 52, 60, 0.07);
+  --ink: #16150f;
+  --ink-2: rgba(22, 21, 15, 0.8);
+  --ink-3: rgba(22, 21, 15, 0.68);
+  --ink-machine: #1f2e38;
+  --on-ink: #fbf9f3;
+  --hair: rgba(22, 21, 15, 0.13);
+  --hair-strong: rgba(22, 21, 15, 0.34);
+  --button: rgba(22, 21, 15, 0.075);
+  --button-hover: rgba(22, 21, 15, 0.13);
+  --stop: #a32018;
+  --stop-fill: #c5352b;
+  --stop-wash: rgba(179, 39, 30, 0.1);
+  --on-stop: #ffffff;
+  --work: #0f4aa8;
+  --field: rgba(255, 255, 255, 0.7);
+  --sheen: rgba(255, 255, 255, 0.42);
+  --window: #f4f2ee;
+  --window-ink: #1b1a16;
+  --window-ink-2: rgba(27, 26, 22, 0.76);
+  --window-ink-3: rgba(27, 26, 22, 0.66);
+  --window-stop-wash: rgba(179, 39, 30, 0.1);
+  --window-stop-edge: rgba(179, 39, 30, 0.4);
+  --window-chosen: #ffffff;
+  --window-chosen-edge: rgba(27, 26, 22, 0.16);
+  --window-field: #ffffff;
+  --shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.7),
+    0 28px 64px -14px rgba(20, 24, 30, 0.42), 0 6px 18px rgba(20, 24, 30, 0.14);
+  color-scheme: light;
+}
+
+/* Base. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: default;
+  text-align: inherit;
+}
+p,
+ul,
+ol,
+h1,
+h2,
+h3,
+pre {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
